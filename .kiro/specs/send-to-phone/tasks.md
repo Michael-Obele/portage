@@ -397,7 +397,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/relay.ts`.
     - Build: `tempFileRelay` runs `execOutStream` into a host file under the state directory, pushes it with `push -Z`, removes the host file, and runs the stall watchdog. It reports the relay name for the result (R8.8).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send temp file relay"` passes, and `git log -1 --format=%s` prints `feat(send): add temporary file relay and stall watchdog` after this task's group commit for tasks 6.1 to 6.10.
-  - [~] 6.11 Checkpoint: relays
+  - [x] 6.11 Checkpoint: relays
     - Requirements: R16.11. Design: §3.4.
     - Files: none.
     - Done when: `bun run test` and `bun run typecheck` exit 0.
