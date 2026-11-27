@@ -7,7 +7,13 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { chmodSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import {
   lstat,
   mkdir,
@@ -2963,5 +2969,237 @@ describe("send planner examples", () => {
     expect(r.hashed).toEqual([`${TARGET}/Trip/a.mp4`]);
     if (!r.result.ok) return;
     expect(r.result.plan.files.find((f) => f.relative === "b.mp4")?.verdict).toBe("skip-different-file");
+  });
+});
+
+describe("send stall", () => {
+  test("Feature: send-to-phone, Property 22: a silent relay stalls after 30 seconds, and the screen says so after 10", async () => {
+    const { StallWatchdog, silenceSeconds } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const STALL = 30_000;
+    seededCases(22, 100, (rng) => {
+      const gaps = Array.from({ length: rng.int(1, 6) }, () =>
+        rng.pick([rng.int(0, 9_000), rng.int(0, 40_000), 29_999, 30_000]),
+      );
+      const expected = gaps.some((g) => g >= STALL);
+      let t = 0;
+      let stalledAt: number | null = null;
+      const wd = new StallWatchdog(STALL, () => { stalledAt = t; }, () => t);
+      // Walks the clock to the next silence limit, as the timer would, and stops at a stall.
+      const advance = (ms: number) => {
+        let left = ms;
+        while (left > 0 && stalledAt === null) {
+          const step = Math.min(left, STALL - wd.silentForMs());
+          t += step;
+          left -= step;
+          wd.check();
+        }
+      };
+      for (const g of gaps.slice(0, -1)) {
+        advance(g);
+        if (stalledAt === null) wd.touch(1);
+      }
+      advance(gaps[gaps.length - 1] as number);
+      wd.stop();
+      expect(stalledAt !== null).toBe(expected);
+
+      const ms = rng.int(0, 60_000);
+      const label = silenceSeconds(ms);
+      if (ms < 10_000) expect(label).toBeNull();
+      else expect(label).toBe(Math.floor(ms / 1000));
+    });
+  });
+});
+
+describe("send relay choice", () => {
+  test("Feature: send-to-phone, Property 21: the relay is chosen by the spike, and a stream copy counts only when complete", async () => {
+    const { chooseRelay, countsAsCopied } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    seededCases(21, 100, (rng) => {
+      const result = rng.pick(["pass", "fail", "undetermined", undefined]);
+      const record = result === undefined ? {} : { verdict: { result } };
+      expect(chooseRelay(record)).toBe(result === "pass" ? "stream" : "temp-file");
+
+      const size = rng.int(0, 5000);
+      const outcome = {
+        bytes: rng.pick([size, size - 1, size + 1]),
+        sourceExit: rng.pick([0, 1]),
+        targetExit: rng.pick([0, 1]),
+      };
+      expect(countsAsCopied(outcome, size)).toBe(
+        outcome.bytes === size && outcome.sourceExit === 0 && outcome.targetExit === 0,
+      );
+    });
+    expect(chooseRelay(null)).toBe("temp-file");
+  });
+});
+
+describe("send host temporary files", () => {
+  test("Feature: send-to-phone, Property 14: temporary files are never on the archive", async () => {
+    const { hostTempPathFor, settleHostTemp } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const { isAbsolute, relative, resolve } = await import("node:path");
+    const inside = (root: string, p: string) => {
+      const rel = relative(resolve(root), resolve(p));
+      return rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
+    };
+    seededCases(14, 150, (rng) => {
+      const segment = () => rng.pick(["a", "ab", "archive", "mnt"]);
+      const path = (depth: number) => "/" + Array.from({ length: depth }, segment).join("/");
+      const archiveRoot = path(rng.int(1, 3));
+      const stateDir = rng.bool() ? `${archiveRoot}/${segment()}` : path(rng.int(1, 3));
+      const r = hostTempPathFor(stateDir, archiveRoot, `t${rng.int(0, 999)}`);
+      if (inside(archiveRoot, stateDir)) {
+        expect(r.ok).toBe(false);
+      } else {
+        expect(r.ok).toBe(true);
+        if (r.ok) expect(inside(archiveRoot, r.path)).toBe(false);
+      }
+
+      const removed = rng.bool();
+      expect(settleHostTemp("/tmp/x.tmp", removed)).toBe(removed ? null : "/tmp/x.tmp");
+    });
+  });
+});
+
+describe("send host room", () => {
+  test("a failed or unreadable host free-space read refuses the file with the stated reason", async () => {
+    const { checkHostRoom } = await import("../src/send/relay.ts");
+    const unreadable = async () => ({ code: 1, stdout: "" });
+    const r1 = await checkHostRoom({
+      spawn: unreadable,
+      dir: "/tmp/state",
+      inFlightBytes: 0,
+      fileBytes: 10,
+      headroomFraction: 0,
+    });
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.reason).toContain("host free space could not be read");
+  });
+
+  test("the budget counts the sum of concurrent temporary files, and a short host is refused", async () => {
+    const { checkHostRoom } = await import("../src/send/relay.ts");
+    const df = async () => ({ code: 0, stdout: "Size Avail\n1000 100\n" });
+    const fits = await checkHostRoom({
+      spawn: df,
+      dir: "/tmp/state",
+      inFlightBytes: 30,
+      fileBytes: 60,
+      headroomFraction: 0,
+    });
+    expect(fits.ok).toBe(true);
+    const short = await checkHostRoom({
+      spawn: df,
+      dir: "/tmp/state",
+      inFlightBytes: 50,
+      fileBytes: 60,
+      headroomFraction: 0,
+    });
+    expect(short.ok).toBe(false);
+    if (!short.ok) {
+      expect(short.reason).toBe("the host has no room for the temporary file");
+      expect(short.shortfall).toBe(10);
+    }
+  });
+
+  test("an archive path is refused and an outside path is accepted", async () => {
+    const { hostTempPathFor } = await import("../src/send/relay.ts");
+    expect(hostTempPathFor("/mnt/archive/state", "/mnt/archive", "t").ok).toBe(false);
+    expect(hostTempPathFor("/home/u/state", "/mnt/archive", "t").ok).toBe(true);
+  });
+});
+
+describe("send temp file relay", () => {
+  const SRC = "/sdcard/Download/a.bin";
+  const PARTIAL = "/sdcard/Download/.portage-partial-a";
+  const payload = new Uint8Array(4096).fill(0x41);
+
+  /** Adapts FakeAdb to the phone calls the relay makes. */
+  function phoneOver(fake: import("./helpers.ts").FakeAdb) {
+    return {
+      execOut(serial: string, path: string, signal?: AbortSignal) {
+        const outcome = fake.call("execOut", serial, path);
+        let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+        let exit!: (code: number) => void;
+        const exited = new Promise<number>((resolve) => (exit = resolve));
+        const stdout = new ReadableStream<Uint8Array>({ start: (c) => (ctrl = c) });
+        const kill = () => {
+          try {
+            ctrl.close();
+          } catch {
+            /* already closed */
+          }
+          exit(137);
+        };
+        signal?.addEventListener("abort", kill, { once: true });
+        if (outcome !== "byte-stall") {
+          ctrl.enqueue(payload);
+          ctrl.close();
+          exit(typeof outcome === "object" ? outcome.exitCode : 0);
+        }
+        return Promise.resolve({ stdout, exited, kill });
+      },
+      push(serial: string, localPath: string, remotePath: string) {
+        const outcome = fake.call("push", serial, remotePath, [localPath]);
+        return Promise.resolve(
+          outcome === "ok"
+            ? { kind: "ok" as const }
+            : { kind: "failed" as const, exitCode: typeof outcome === "object" ? outcome.exitCode : 1, reason: "push failed" },
+        );
+      },
+    };
+  }
+
+  async function relayWith(fake: import("./helpers.ts").FakeAdb, stallMs: number) {
+    const { tempFileRelay } = await import("../src/send/relay.ts");
+    const dir = mkdtempSync(join(tmpdir(), "send-relay-"));
+    const hostTempPath = join(dir, "t.part");
+    const outcome = await tempFileRelay(
+      {
+        sourceSerial: "S",
+        sourcePath: SRC,
+        targetSerial: "T",
+        partialPath: PARTIAL,
+        expectedSize: payload.length,
+        stallMs,
+        signal: new AbortController().signal,
+        onBytes: () => {},
+        hostTempPath,
+      },
+      phoneOver(fake),
+    );
+    return { outcome, hostTempPath, dir };
+  }
+
+  test("a successful relay writes the host file with exec-out cat, pushes it to the partial, and removes the host file", async () => {
+    const { FakeAdb } = await import("./helpers.ts");
+    const fake = new FakeAdb();
+    const { outcome, hostTempPath, dir } = await relayWith(fake, 5_000);
+    try {
+      expect(outcome.kind).toBe("copied");
+      expect(outcome.bytes).toBe(payload.length);
+      expect(outcome.hostSha256).toBe(new Bun.CryptoHasher("sha256").update(payload).digest("hex"));
+      expect(fake.calls.map((c) => c.method)).toEqual(["execOut", "push"]);
+      expect(fake.calls[1]?.path).toBe(PARTIAL);
+      expect(existsSync(hostTempPath)).toBe(false);
+      expect(outcome.hostTempLeftAt).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a silent relay stops both sides and fails the file as stalled", async () => {
+    const { FakeAdb } = await import("./helpers.ts");
+    const fake = new FakeAdb();
+    fake.setOutcome("execOut", "byte-stall");
+    const { outcome, hostTempPath, dir } = await relayWith(fake, 50);
+    try {
+      expect(outcome.kind).toBe("stalled");
+      expect(outcome.reason).toContain("stalled");
+      expect(fake.calls.some((c) => c.method === "push")).toBe(false);
+      expect(existsSync(hostTempPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
