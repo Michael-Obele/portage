@@ -392,7 +392,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send temp file relay`).
     - Test: with `FakeAdb` and `FakeHost`, a successful relay writes the host file with `exec-out cat`, pushes it to the partial, and removes the host file. A silent relay stops both sides and fails the file with "stalled".
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send temp file relay"` fails, because `tempFileRelay` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.10 Build tempFileRelay
+  - [x] 6.10 Build tempFileRelay
     - Requirements: R8.2, R8.5, R8.7, R8.8. Design: §3.4, §2.5. D3, D18.
     - Files: `src/send/relay.ts`.
     - Build: `tempFileRelay` runs `execOutStream` into a host file under the state directory, pushes it with `push -Z`, removes the host file, and runs the stall watchdog. It reports the relay name for the result (R8.8).

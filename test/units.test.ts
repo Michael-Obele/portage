@@ -3117,7 +3117,7 @@ describe("send temp file relay", () => {
   /** Adapts FakeAdb to the phone calls the relay makes. */
   function phoneOver(fake: import("./helpers.ts").FakeAdb) {
     return {
-      execOut(serial: string, path: string, signal?: AbortSignal) {
+      execOutStream(serial: string, path: string, signal?: AbortSignal) {
         const outcome = fake.call("execOut", serial, path);
         let ctrl!: ReadableStreamDefaultController<Uint8Array>;
         let exit!: (code: number) => void;

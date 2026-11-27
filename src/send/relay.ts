@@ -5,11 +5,26 @@
 
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import type { Adb } from "#lib/device/adb.ts";
 import { diskSpaceAsync } from "#lib/util/fs.ts";
+import { flushDeadlineMs } from "#lib/util/durable.ts";
+
+import { rm } from "node:fs/promises";
 
 import { judgeFreeSpace, type SpaceJudgement } from "./plan.ts";
 
 export type RelayName = "stream" | "temp-file";
+
+export interface RelayInput {
+  sourceSerial: string;
+  sourcePath: string;
+  targetSerial: string;
+  partialPath: string;
+  expectedSize: number;
+  stallMs: number;
+  signal: AbortSignal;
+  onBytes: (total: number) => void;
+}
 
 export interface RelayOutcome {
   kind: "copied" | "failed" | "stalled" | "cancelled";
@@ -129,4 +144,97 @@ export async function checkHostRoom(input: {
   });
   if (j.ok) return j;
   return { ok: false, reason: "the host has no room for the temporary file", shortfall: j.shortfall };
+}
+
+export interface TempFileOutcome extends RelayOutcome {
+  relay: "temp-file";
+  hostTempLeftAt: string | null;
+}
+
+/**
+ * exec-out cat into a host file, then push -Z to the partial, then remove the
+ * host file (R8.2, R8.8). A silent source is killed and the file fails as stalled.
+ */
+export async function tempFileRelay(
+  input: RelayInput & { hostTempPath: string },
+  adb: Pick<Adb, "execOutStream" | "push">,
+): Promise<TempFileOutcome> {
+  const stream = await adb.execOutStream(input.sourceSerial, input.sourcePath, input.signal);
+  let stalled = false;
+  const watchdog = new StallWatchdog(input.stallMs, () => {
+    stalled = true;
+    stream.kill();
+  });
+  const hasher = new Bun.CryptoHasher("sha256");
+  const sink = Bun.file(input.hostTempPath).writer();
+  let bytes = 0;
+  let sourceExit: number | null = null;
+  let writeError: string | null = null;
+  try {
+    for await (const chunk of stream.stdout) {
+      watchdog.touch(chunk.byteLength);
+      hasher.update(chunk);
+      sink.write(chunk);
+      bytes += chunk.byteLength;
+      input.onBytes(bytes);
+    }
+    sourceExit = await stream.exited;
+    await sink.end();
+  } catch (err) {
+    writeError = `the host could not write the temporary file: ${String(err)}`;
+  } finally {
+    watchdog.stop();
+  }
+
+  const hostSha256 = hasher.digest("hex");
+  let kind: RelayOutcome["kind"];
+  let targetExit: number | null = null;
+  let reason: string | null = null;
+  if (stalled) {
+    kind = "stalled";
+    reason = "stalled: no bytes moved for 30 seconds";
+  } else if (input.signal.aborted) {
+    kind = "cancelled";
+    reason = "cancelled during a relay";
+  } else if (writeError !== null) {
+    kind = "failed";
+    reason = writeError;
+  } else if (sourceExit !== 0 || bytes !== input.expectedSize) {
+    kind = "failed";
+    reason = `the source read moved ${bytes} of ${input.expectedSize} bytes (exit ${sourceExit})`;
+  } else {
+    // shortcut: push -Z reports no byte events, so the size rule bounds it, not the stall watchdog.
+    const pushed = await adb.push(
+      input.targetSerial,
+      input.hostTempPath,
+      input.partialPath,
+      flushDeadlineMs(input.expectedSize),
+      input.signal,
+    );
+    if (pushed.kind === "ok") {
+      kind = "copied";
+      targetExit = 0;
+    } else {
+      kind = "failed";
+      if (pushed.kind === "failed") targetExit = pushed.exitCode;
+      reason = pushed.kind === "timeout" ? `push timed out after ${pushed.deadlineMs} ms` : pushed.reason;
+    }
+  }
+
+  let removed = true;
+  try {
+    await rm(input.hostTempPath, { force: true });
+  } catch {
+    removed = false;
+  }
+  return {
+    kind,
+    bytes,
+    hostSha256,
+    sourceExit,
+    targetExit,
+    reason,
+    relay: "temp-file",
+    hostTempLeftAt: settleHostTemp(input.hostTempPath, removed),
+  };
 }
