@@ -6,6 +6,7 @@
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import type { Adb } from "#lib/device/adb.ts";
+import { quoteShellArg } from "#lib/util/spawn.ts";
 import { diskSpaceAsync } from "#lib/util/fs.ts";
 import { flushDeadlineMs } from "#lib/util/durable.ts";
 
@@ -236,5 +237,84 @@ export async function tempFileRelay(
     reason,
     relay: "temp-file",
     hostTempLeftAt: settleHostTemp(input.hostTempPath, removed),
+  };
+}
+
+export interface PumpOutcome {
+  bytes: number;
+  sha256: string;
+}
+
+/** Copies chunks to `sink`, hashing the same bytes. Each write resets the stall clock (R8.7). */
+export async function pumpWithHash(
+  source: ReadableStream<Uint8Array>,
+  sink: { write(chunk: Uint8Array): unknown },
+  watchdog: StallWatchdog,
+  onBytes?: (total: number) => void,
+): Promise<PumpOutcome> {
+  const hasher = new Bun.CryptoHasher("sha256");
+  let bytes = 0;
+  for await (const chunk of source) {
+    hasher.update(chunk);
+    await sink.write(chunk);
+    bytes += chunk.byteLength;
+    watchdog.touch(chunk.byteLength);
+    onBytes?.(bytes);
+  }
+  return { bytes, sha256: hasher.digest("hex") };
+}
+
+/**
+ * exec-out cat on the source, pumped through the host, into `cat` on the target
+ * (R8.1). The file counts as copied only through countsAsCopied (R8.6).
+ */
+export async function streamRelay(
+  input: RelayInput,
+  adb: Pick<Adb, "execOutStream" | "shellStreamIn">,
+): Promise<RelayOutcome> {
+  const source = await adb.execOutStream(input.sourceSerial, input.sourcePath, input.signal);
+  const target = await adb.shellStreamIn(
+    input.targetSerial,
+    `cat > ${quoteShellArg(input.partialPath)}`,
+    input.signal,
+  );
+  let stalled = false;
+  const watchdog = new StallWatchdog(input.stallMs, () => {
+    stalled = true;
+    source.kill();
+    target.kill();
+  });
+  let pumped: PumpOutcome | null = null;
+  let writeError: string | null = null;
+  try {
+    pumped = await pumpWithHash(source.stdout, target.stdin, watchdog, input.onBytes);
+    await target.stdin.end();
+  } catch (err) {
+    writeError = `the phone stopped taking bytes: ${String(err)}`;
+    source.kill();
+  } finally {
+    watchdog.stop();
+  }
+  const sourceExit = await source.exited;
+  const targetExit = await target.exited;
+  const bytes = pumped?.bytes ?? 0;
+  const base = { bytes, hostSha256: pumped?.sha256 ?? null, sourceExit, targetExit };
+
+  if (stalled) {
+    return { ...base, kind: "stalled", reason: `stalled: no bytes moved for ${input.stallMs / 1000} seconds` };
+  }
+  if (input.signal.aborted) {
+    return { ...base, kind: "cancelled", reason: "cancelled during a relay" };
+  }
+  if (writeError !== null) {
+    return { ...base, kind: "failed", reason: writeError };
+  }
+  if (countsAsCopied({ bytes, sourceExit, targetExit }, input.expectedSize)) {
+    return { ...base, kind: "copied", reason: null };
+  }
+  return {
+    ...base,
+    kind: "failed",
+    reason: `the stream moved ${bytes} of ${input.expectedSize} bytes (source exit ${sourceExit}, target exit ${targetExit})`,
   };
 }

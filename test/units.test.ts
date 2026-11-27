@@ -2377,6 +2377,118 @@ describe("send stream relay gate", () => {
     expect(typeof Adb.prototype.shellStreamIn).toBe("function");
   });
 
+  test("pumpWithHash hands every chunk to the sink and hashes the same bytes", async () => {
+    const { pumpWithHash, StallWatchdog } = await import("../src/send/relay.ts");
+    const source = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(Uint8Array.from([1, 2, 3]));
+        c.enqueue(Uint8Array.from([4, 5]));
+        c.close();
+      },
+    });
+    const written: number[] = [];
+    const watchdog = new StallWatchdog(30_000, () => {}, () => 0);
+    const out = await pumpWithHash(source, { write: (c) => void written.push(...c) }, watchdog);
+    watchdog.stop();
+    expect(out.bytes).toBe(5);
+    expect(written).toEqual([1, 2, 3, 4, 5]);
+    expect(out.sha256).toBe(
+      new Bun.CryptoHasher("sha256").update(Uint8Array.from([1, 2, 3, 4, 5])).digest("hex"),
+    );
+  });
+
+  describe("streamRelay over a fake phone pair", () => {
+    const payload = Uint8Array.from([0x0d, 0x0a, 0x00, 0xff, 0x41]);
+    const sourceOf = (bytes: Uint8Array, exit = 0) => ({
+      stdout: new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes);
+          c.close();
+        },
+      }),
+      exited: Promise.resolve(exit),
+      kill() {},
+    });
+    /** A target that records what it was sent, and what command ran. */
+    function targetOf(received: number[], commands: string[], exit = 0) {
+      return {
+        commands,
+        adb: {
+          execOutStream: async () => sourceOf(payload),
+          shellStreamIn: async (_serial: string, command: string) => {
+            commands.push(command);
+            return {
+              stdin: {
+                write: (c: Uint8Array) => void received.push(...c),
+                end: () => received.length,
+              },
+              exited: Promise.resolve(exit),
+              kill() {},
+            };
+          },
+        } as unknown as Parameters<typeof import("../src/send/relay.ts").streamRelay>[1],
+      };
+    }
+    const input = {
+      sourceSerial: "SRC",
+      sourcePath: "/sdcard/a.bin",
+      targetSerial: "DST",
+      partialPath: "/sdcard/.portage-partial-a",
+      expectedSize: payload.length,
+      stallMs: 30_000,
+      signal: new AbortController().signal,
+      onBytes: () => {},
+    };
+
+    test("copies every byte when both exits are 0", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      const received: number[] = [];
+      const commands: string[] = [];
+      const { adb } = targetOf(received, commands);
+      const out = await streamRelay(input, adb);
+      expect(out.kind).toBe("copied");
+      expect(out.bytes).toBe(payload.length);
+      expect(received).toEqual([...payload]);
+      expect(out.sourceExit).toBe(0);
+      expect(out.targetExit).toBe(0);
+      expect(out.hostSha256).toBe(
+        new Bun.CryptoHasher("sha256").update(payload).digest("hex"),
+      );
+      expect(commands[0]).toContain("/sdcard/.portage-partial-a");
+    });
+
+    test("a target that exits non-zero is a failure, not a copy", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      const { adb } = targetOf([], [], 1);
+      const out = await streamRelay(input, adb);
+      expect(out.kind).toBe("failed");
+      expect(out.targetExit).toBe(1);
+    });
+
+    test("a silent source is stalled and killed", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+      let exit!: (code: number) => void;
+      const adb = {
+        execOutStream: async () => ({
+          stdout: new ReadableStream<Uint8Array>({ start: (c) => (ctrl = c) }),
+          exited: new Promise<number>((r) => (exit = r)),
+          kill: () => {
+            ctrl.close();
+            exit(137);
+          },
+        }),
+        shellStreamIn: async () => ({
+          stdin: { write() {}, end: () => 0 },
+          exited: Promise.resolve(0),
+          kill() {},
+        }),
+      } as unknown as Parameters<typeof streamRelay>[1];
+      const out = await streamRelay({ ...input, stallMs: 20 }, adb);
+      expect(out.kind).toBe("stalled");
+    });
+  });
+
   test("shellStreamIn pipes host bytes into the phone's shell command", async () => {
     const { Adb } = await import("../src/device/adb.ts");
     const { realSpawn } = await import("../src/util/spawn.ts");

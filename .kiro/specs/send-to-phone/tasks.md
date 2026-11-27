@@ -413,7 +413,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/device/adb.ts`.
     - Build: `shellStreamIn(serial, command, signal?)` runs `adb shell -T <command>` with a pipe on stdin. It returns a `StreamProcess` whose `stdin` is a `FileSink`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send stream relay gate"` passes its adb-side example.
-  - [~] 7.3 Build pumpWithHash and streamRelay. Gate: S1
+  - [x] 7.3 Build pumpWithHash and streamRelay. Gate: S1
     - Requirements: R8.1, R8.6, R8.7, R9.2. Design: §3.4. D3, D5.
     - Files: `src/send/relay.ts`.
     - Build: `pumpWithHash` hashes each chunk and resets the watchdog. `streamRelay` pipes `execOutStream` on the source into `shellStreamIn` on the target. It counts the file as copied only through `countsAsCopied`.
