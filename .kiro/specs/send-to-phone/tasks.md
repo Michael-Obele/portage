@@ -341,7 +341,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/plan.ts`.
     - Build: run the device checks (`judgeDevices`), the archive mount check (`judgeArchiveMount`), the archive walk through `scanIo` with the probe deadline (task 1.5), the strict target listing (task 3.9), and the free-space check (`judgeFreeSpace`). Classify each file with the judgement functions, then compute the four counts so they sum to the source count (R13.2). Lists leftover partials (R10.11).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send planner examples"` passes, and `git log -1 --format=%s` prints `feat(send): add the planner over archive and phone listings` after this task's group commit for tasks 5.1 and 5.2.
-  - [~] 5.3 Checkpoint: planner
+  - [x] 5.3 Checkpoint: planner
     - Requirements: R16.11. Design: §3.2.
     - Files: none.
     - Done when: `bun run test` and `bun run typecheck` exit 0.
