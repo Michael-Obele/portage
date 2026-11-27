@@ -5,6 +5,10 @@
 
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { diskSpaceAsync } from "#lib/util/fs.ts";
+
+import { judgeFreeSpace, type SpaceJudgement } from "./plan.ts";
+
 export type RelayName = "stream" | "temp-file";
 
 export interface RelayOutcome {
@@ -102,4 +106,27 @@ export function hostTempPathFor(
 /** The path to list in the result when the host temporary file could not be removed (EH-10). */
 export function settleHostTemp(path: string, removed: boolean): string | null {
   return removed ? null : path;
+}
+
+/**
+ * The host needs room for every temporary file that can exist at once, so the
+ * budget is the bytes in flight plus this file (D20, R8.3, R8.4).
+ */
+export async function checkHostRoom(input: {
+  spawn: Parameters<typeof diskSpaceAsync>[0];
+  dir: string;
+  inFlightBytes: number;
+  fileBytes: number;
+  headroomFraction: number;
+}): Promise<SpaceJudgement> {
+  const space = await diskSpaceAsync(input.spawn, input.dir);
+  if (!space) return { ok: false, reason: "the host free space could not be read", shortfall: 0 };
+  const j = judgeFreeSpace({
+    free: space.free,
+    total: space.total,
+    bytesToWrite: input.inFlightBytes + input.fileBytes,
+    headroomFraction: input.headroomFraction,
+  });
+  if (j.ok) return j;
+  return { ok: false, reason: "the host has no room for the temporary file", shortfall: j.shortfall };
 }

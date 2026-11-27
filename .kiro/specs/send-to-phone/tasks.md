@@ -382,7 +382,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send host room`).
     - Test: a failed or unreadable host free-space read refuses the file with the stated reason. The budget counts the sum of concurrent temporary files. An archive path is refused and an outside path is accepted.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send host room"` fails, because `checkHostRoom` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.8 Build checkHostRoom
+  - [x] 6.8 Build checkHostRoom
     - Requirements: R8.3, R8.4. Design: §3.2, §3.8 (`diskSpaceAsync`). D20.
     - Files: `src/send/relay.ts`.
     - Build: `checkHostRoom` calls `diskSpaceAsync` from `src/util/fs.ts` and then `judgeFreeSpace`.
