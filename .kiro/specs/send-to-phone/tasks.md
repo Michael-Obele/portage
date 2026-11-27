@@ -418,7 +418,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/relay.ts`.
     - Build: `pumpWithHash` hashes each chunk and resets the watchdog. `streamRelay` pipes `execOutStream` on the source into `shellStreamIn` on the target. It counts the file as copied only through `countsAsCopied`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` and `-t "send stream relay gate"` pass, and `git log -1 --format=%s` prints `feat(send): add stream relay behind the S1 gate` after this task's group commit.
-  - [~] 7.4 Checkpoint: relay choice with the gate as it stands
+  - [x] 7.4 Checkpoint: relay choice with the gate as it stands
     - Requirements: R8.1, R8.2. Design: §2.5. D3.
     - Files: none. Required even if the stream tasks are not built.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` exits 0 and `bun run test` exits 0. The relay chosen equals the S1 record's verdict.
