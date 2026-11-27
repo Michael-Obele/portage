@@ -2360,6 +2360,24 @@ describe("send exec-out stream", () => {
   });
 });
 
+describe("send stream relay gate", () => {
+  test("the stream relay is built only when the newest S1 record passes", async () => {
+    const dir = `${import.meta.dir}/../bench/results`;
+    const names = (await readdir(dir))
+      .filter((n) => n.endsWith("-send-s1-binary-stream.json"))
+      .sort();
+    expect(names.length).toBeGreaterThan(0);
+    const record = JSON.parse(readFileSync(`${dir}/${names.at(-1)}`, "utf8"));
+    if (record.verdict?.result !== "pass") {
+      throw new Error("the S1 record does not allow the stream relay");
+    }
+    const relay = await import("../src/send/relay.ts");
+    expect(typeof relay.streamRelay).toBe("function");
+    const { Adb } = await import("../src/device/adb.ts");
+    expect(typeof Adb.prototype.shellStreamIn).toBe("function");
+  });
+});
+
 describe("send archive mount", () => {
   test("Feature: send-to-phone, Property 6: the archive mount decides admission, and an unreadable mount is never healthy", async () => {
     const { judgeArchiveMount } = await import("../src/send/plan.ts");

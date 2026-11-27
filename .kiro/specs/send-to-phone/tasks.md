@@ -403,7 +403,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Done when: `bun run test` and `bun run typecheck` exit 0.
 
 - [ ] 7. Phase 7: gated stream relay (Gate: S1; R8.1, R8.6, R9.2; D3, D5; design §3.4 `streamRelay`, §3.6 `shellStreamIn`)
-  - [~] 7.1 Write the stream gate test and the stream clause of Property 21 (red). Gate: S1
+  - [x] 7.1 Write the stream gate test and the stream clause of Property 21 (red). Gate: S1
     - Requirements: R8.1, R8.6, R9.2. Design: §2.5, §3.4. Property 21 (stream clause).
     - Files: `test/units.test.ts` (describe `send stream relay gate`).
     - Test: reads the newest `bench/results/*-send-s1-binary-stream.json`, and fails unless its `verdict.result` is `pass`. The stream clause of Property 21: a stream copy counts only when the bytes equal the size and both stream processes exit 0.
