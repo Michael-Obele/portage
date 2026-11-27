@@ -1,16 +1,27 @@
 /**
- * Read-only plan rules (design §3.2). Pure: each function judges its inputs
- * and touches no phone, host file, or archive.
+ * Read-only planning (design §3.2). The judge functions are pure. `buildSendPlan`
+ * only reads the archive and the phone, and never writes either.
  */
 
 import { posix } from "node:path";
 
+import type { Adb } from "#lib/device/adb.ts";
+import type { ScanIo, WalkOutcome } from "#lib/dedupe/scan-io.ts";
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
 import { isReadOnlyMount } from "#lib/index/recovery.ts";
-import type { MountState } from "#lib/util/fs.ts";
+import { type MountState, readMount } from "#lib/util/fs.ts";
+import type { SpawnFn } from "#lib/util/spawn.ts";
 import { looksInFlight, matchesExclude } from "#lib/scan/scan.ts";
 
-import type { PlanVerdict, SendRequest } from "./types.ts";
+import type {
+  PhoneEntry,
+  PlanCounts,
+  PlanFile,
+  PlanVerdict,
+  SendPlan,
+  SendPlanResult,
+  SendRequest,
+} from "./types.ts";
 
 /** Bytes a partial name adds to the basename (DD-4). */
 const PARTIAL_OVERHEAD = 31;
@@ -330,4 +341,260 @@ export function judgeRequest(request: SendRequest): Judged {
     return { ok: false, reason: "the phone path is on the never-scan list" };
   }
   return { ok: true };
+}
+
+/** Archive and phone probes (R6.3, transfer-durability R2.2). */
+const PROBE_MS = 3_000;
+// shortcut: one fixed deadline for each phone hash, not the size rule of transfer-durability R1.12, upgrade when that rule lands.
+const HASH_MS = 120_000;
+/** The pending register keeps a plan for ten minutes (design §2.2). */
+const PLAN_TTL_MS = 10 * 60_000;
+const PARTIAL_NAME = /^\.portage-partial-.{8}-.*\.part$/;
+
+/** Phone calls the planner makes. A structural subset, so tests can pass a fake. */
+export type PlanPhone = Pick<
+  Adb,
+  "statPhonePath" | "listPhoneStrict" | "freeBytesAt" | "sha256Phone"
+>;
+
+export interface SendDeps {
+  adb: PlanPhone;
+  spawn: SpawnFn;
+  scanIo: ScanIo;
+  /** Phones connected now, for the device checks (R5.1 to R5.6). */
+  phones: PhoneIdentity[];
+  archiveRoot: string;
+  headroomFraction: number;
+  now: () => number;
+  newId: () => string;
+}
+
+type CountKey = "toCopy" | "skipped" | "refused" | "notReadable";
+
+function countKey(verdict: PlanVerdict): CountKey {
+  if (verdict === "copy" || verdict === "replace") return "toCopy";
+  if (verdict === "refuse") return "refused";
+  if (
+    verdict === "could-not-read-source" ||
+    verdict === "could-not-read-target" ||
+    verdict === "missing-since-plan"
+  ) {
+    return "notReadable";
+  }
+  return "skipped";
+}
+
+/** Builds the plan for a drive-to-phone send. Refuses when a probe cannot be read (R6.1 to R6.4, R7.3, R7.13). */
+export async function buildSendPlan(
+  request: SendRequest,
+  deps: SendDeps,
+): Promise<SendPlanResult> {
+  const judged = judgeRequest(request);
+  if (!judged.ok) return { ok: false, reason: judged.reason };
+  if (request.source.kind !== "drive") {
+    return { ok: false, reason: "phone-to-phone plans are not built yet" };
+  }
+  const devices = judgeDevices(
+    {
+      kind: "drive-to-phone",
+      sourceDeviceId: null,
+      targetDeviceId: request.target.deviceId,
+    },
+    deps.phones,
+  );
+  if (!devices.ok) return { ok: false, reason: devices.reason };
+  if (!devices.target) return { ok: false, reason: "choose a target phone" };
+  const target = devices.target;
+
+  const mount = judgeArchiveMount(
+    await readMount(deps.spawn, deps.archiveRoot, PROBE_MS),
+    deps.archiveRoot,
+    request.source.folder,
+  );
+  if (!mount.ok) return { ok: false, reason: mount.reason };
+
+  const serial = target.serial;
+  const folder = request.target.folder;
+  const targetStat = await deps.adb.statPhonePath(serial, folder, PROBE_MS);
+  if (targetStat.kind !== "folder") {
+    const reason =
+      targetStat.kind === "missing"
+        ? "the target folder does not exist on the phone"
+        : targetStat.kind === "unreadable"
+          ? "the target folder could not be read"
+          : "the target path is not a folder";
+    return { ok: false, reason };
+  }
+
+  let walked: WalkOutcome;
+  try {
+    walked = await deps.scanIo.walk([`${deps.archiveRoot}/${request.source.folder}`], {
+      minSize: 0,
+      timeoutMs: PROBE_MS,
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `the archive folder could not be read: ${(err as Error).message}`,
+    };
+  }
+
+  const sourceName = posix.basename(request.source.folder);
+  const dest = `${folder}/${sourceName}`;
+  const entries = new Map<string, PhoneEntry>();
+  const folders = new Set<string>([folder]);
+  let listed = true;
+  const destStat = await deps.adb.statPhonePath(serial, dest, PROBE_MS);
+  if (destStat.kind === "folder") {
+    const listing = await deps.adb.listPhoneStrict(serial, dest, "tree", PROBE_MS);
+    if (listing.kind === "ok" && !listing.truncated) {
+      for (const entry of listing.entries) {
+        entries.set(entry.path, entry);
+        if (entry.kind === "folder") folders.add(entry.path);
+      }
+    } else {
+      listed = false;
+    }
+  } else if (destStat.kind !== "missing") {
+    listed = false;
+  }
+
+  const rows = walked.candidates.map((c) => ({
+    c,
+    targetPath: targetPathFor(folder, sourceName, c.relative),
+  }));
+  const factOf = (path: string): TargetFact => {
+    if (!listed) return { kind: "unreadable" };
+    const entry = entries.get(path);
+    if (!entry) return { kind: "missing" };
+    return entry.kind === "folder" ? { kind: "folder" } : { kind: "file", size: entry.size };
+  };
+
+  // Hash only same-path, same-size pairs, on both sides (R7.5, R7.7).
+  const needHash = rows.filter(({ c, targetPath }) => {
+    const fact = factOf(targetPath);
+    return c.size > 0 && fact.kind === "file" && fact.size === c.size;
+  });
+  const sourceDigests = await deps.scanIo.digests(
+    needHash.map((r) => r.c),
+    "full",
+  );
+  const pairs = new Map<string, { source: string; target: string } | "source-unreadable" | "target-unreadable">();
+  for (const { c, targetPath } of needHash) {
+    const source = sourceDigests.get(c.path) ?? null;
+    if (source === null) {
+      pairs.set(targetPath, "source-unreadable");
+      continue;
+    }
+    const hash = await deps.adb.sha256Phone(serial, targetPath, HASH_MS);
+    pairs.set(
+      targetPath,
+      hash.kind === "ok" ? { source, target: hash.sha256 } : "target-unreadable",
+    );
+  }
+
+  const files: PlanFile[] = rows.map(({ c, targetPath }, index) => {
+    const pair = pairs.get(targetPath);
+    let verdict: PlanVerdict;
+    let reason: string | null = null;
+    let replaces: PlanFile["replaces"] = null;
+    let expectedSha256: string | null = null;
+    if (c.size === 0) {
+      verdict = "skip-zero-bytes";
+      reason = "zero bytes";
+    } else if (pair === "source-unreadable") {
+      verdict = "could-not-read-source";
+      reason = "the source could not be read";
+    } else if (pair === "target-unreadable") {
+      verdict = "could-not-read-target";
+      reason = "the target could not be read on the phone";
+    } else {
+      const hashes = typeof pair === "object" ? pair : { source: "", target: "" };
+      const result = judgePlanFile({
+        sourceSize: c.size,
+        target: factOf(targetPath),
+        replace: request.replace,
+        hashes: () => hashes,
+      });
+      verdict = result.verdict;
+      reason = result.reason;
+      replaces = result.replaces;
+      if (typeof pair === "object") expectedSha256 = pair.source;
+    }
+    const copying = verdict === "copy" || verdict === "replace";
+    return {
+      rowId: index + 1,
+      relative: c.relative,
+      sourcePath: c.path,
+      targetPath,
+      size: c.size,
+      mtime: c.mtime,
+      verdict,
+      reason,
+      relay: copying ? "push" : null,
+      expectedSha256,
+      replaces,
+      foldersToCreate: copying
+        ? missingFolderChain(posix.dirname(targetPath), folders)
+        : [],
+    };
+  });
+
+  const counts: PlanCounts = { sourceFiles: files.length, toCopy: 0, skipped: 0, refused: 0, notReadable: 0 };
+  for (const f of files) counts[countKey(f.verdict)] += 1;
+  const bytesToWrite = files
+    .filter((f) => countKey(f.verdict) === "toCopy")
+    .reduce((n, f) => n + f.size, 0);
+  const bytesSkipped = files
+    .filter((f) => countKey(f.verdict) === "skipped")
+    .reduce((n, f) => n + f.size, 0);
+
+  const free = await deps.adb.freeBytesAt(serial, folder, PROBE_MS);
+  const space = judgeFreeSpace({
+    free: free?.free ?? null,
+    total: free?.total ?? null,
+    bytesToWrite,
+    headroomFraction: deps.headroomFraction,
+  });
+  if (!space.ok || !free) {
+    return { ok: false, reason: space.ok ? "free space could not be read" : space.reason };
+  }
+
+  const replaced = files.some((f) => f.verdict === "replace");
+  const now = deps.now();
+  const plan: SendPlan = {
+    sendId: deps.newId(),
+    kind: "drive-to-phone",
+    createdAt: now,
+    expiresAt: now + PLAN_TTL_MS,
+    source: {
+      kind: "drive",
+      label: request.source.folder,
+      folder: request.source.folder,
+      deviceId: null,
+      walker: walked.via,
+    },
+    target: {
+      deviceId: target.id,
+      model: target.model,
+      folder,
+      freeBytes: free.free,
+      totalBytes: free.total,
+      headroomBytes: Math.ceil(free.total * deps.headroomFraction),
+    },
+    files,
+    counts,
+    bytesToWrite,
+    bytesSkipped,
+    moveIncluded: false,
+    replaceIncluded: replaced,
+    confirmWord: replaced ? "replace" : "copy",
+    linkSpeed: "not read",
+    leftoverPartials: [...entries.values()]
+      .filter((e) => e.kind === "file" && PARTIAL_NAME.test(posix.basename(e.path)))
+      .map((e) => e.path),
+    folderCreates: [...new Set(files.flatMap((f) => f.foldersToCreate))],
+    warnings: walked.errors.map((e) => `${e.path}: ${e.reason}`),
+  };
+  return { ok: true, plan };
 }

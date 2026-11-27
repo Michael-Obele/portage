@@ -336,7 +336,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send planner examples`).
     - Test with `FakeAdb` and `FakeHost`: the target folder must exist (R7.3). The plan never reads the journal (R7.4, spy). An unreadable target gives `could-not-read-target`. A folder at the target path is refused. A free-space read failure refuses the send. A zero-byte file is skipped (OI-10). The mount is checked before the listing (R6.1). Each archive probe has the 3 s deadline, and each file read has the size rule (R6.3). A missing source gives `missing-since-plan`. The walker field says `scanner` or `glob`. The chooser reports `readdir` with no walker (OI-19).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send planner examples"` fails, because `buildSendPlan` does not exist in `src/send/plan.ts` yet.
-  - [~] 5.2 Build buildSendPlan
+  - [x] 5.2 Build buildSendPlan
     - Requirements: R6.1, R6.3, R7.3, R7.4, R13.1, R13.2. Design: §2.2, §3.2. D12, D18, OI-19.
     - Files: `src/send/plan.ts`.
     - Build: run the device checks (`judgeDevices`), the archive mount check (`judgeArchiveMount`), the archive walk through `scanIo` with the probe deadline (task 1.5), the strict target listing (task 3.9), and the free-space check (`judgeFreeSpace`). Classify each file with the judgement functions, then compute the four counts so they sum to the source count (R13.2). Lists leftover partials (R10.11).
