@@ -3,6 +3,8 @@
  * `stallMs` is stalled (EH-5, D18).
  */
 
+import { isAbsolute, join, relative, resolve } from "node:path";
+
 export type RelayName = "stream" | "temp-file";
 
 export interface RelayOutcome {
@@ -82,4 +84,22 @@ export class StallWatchdog {
     const left = Math.max(0, this.stallMs - this.silentForMs());
     this.timer = setTimeout(() => this.check(), left);
   }
+}
+
+/** A host temporary file is never on the archive (R8.5). `token` names it within the state dir. */
+export function hostTempPathFor(
+  stateDir: string,
+  archiveRoot: string,
+  token: string,
+): { ok: true; path: string } | { ok: false; reason: string } {
+  const path = join(stateDir, `send-${token}.part`);
+  const rel = relative(resolve(archiveRoot), resolve(path));
+  const onArchive = rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
+  if (onArchive) return { ok: false, reason: "a host temporary file cannot be on the archive" };
+  return { ok: true, path };
+}
+
+/** The path to list in the result when the host temporary file could not be removed (EH-10). */
+export function settleHostTemp(path: string, removed: boolean): string | null {
+  return removed ? null : path;
 }

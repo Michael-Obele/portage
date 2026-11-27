@@ -372,7 +372,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send host temporary files`).
     - Test: `Feature: send-to-phone, Property 14: temporary files are never on the archive`. A host temporary path inside the archive root is refused. Each host temporary file is either removed or listed by path in the result.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 14:"` fails, because `hostTempPathFor` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.6 Build hostTempPathFor and settleHostTemp
+  - [x] 6.6 Build hostTempPathFor and settleHostTemp
     - Requirements: R8.5. Design: §3.4, EH-10. D20.
     - Files: `src/send/relay.ts`.
     - Build: `hostTempPathFor(stateDir, archiveRoot)` refuses an archive path. `settleHostTemp(path, removed)` returns the path for the result when removal fails.
