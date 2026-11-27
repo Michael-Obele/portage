@@ -33,6 +33,13 @@ export interface StreamProcess {
   kill(): void;
 }
 
+/** A child whose stdin the caller writes. Separate from StreamProcess so stdout stays required. */
+export interface StreamInProcess {
+  stdin: Bun.FileSink;
+  exited: Promise<number>;
+  kill(): void;
+}
+
 /** Entries a listing shows; the rest are counted, not shown (R14.5). */
 export const LISTING_LIMIT = 500;
 
@@ -386,6 +393,31 @@ export class Adb {
     return {
       stdout: proc.stdout,
       // A signal death has no exit code; 128 is the shell's convention for it.
+      exited: proc.exited.then((code) => code ?? 128),
+      kill: () => proc.kill(),
+    };
+  }
+
+  /**
+   * `adb shell -T <command>` with stdin piped, for the stream relay's target
+   * side (R8.1). The caller quotes `remoteCommand`. `-T` keeps the bytes raw.
+   */
+  async shellStreamIn(
+    serial: string,
+    remoteCommand: string,
+    signal?: AbortSignal,
+  ): Promise<StreamInProcess> {
+    // shortcut: stderr is piped and not read, so a command that writes a lot to stderr can block; drain it when that matters.
+    const proc = Bun.spawn(this.phoneArgs(serial, "shell", "-T", remoteCommand), {
+      stdin: "pipe",
+      stdout: "ignore",
+      stderr: "pipe",
+    });
+    const onAbort = () => proc.kill();
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    return {
+      stdin: proc.stdin,
       exited: proc.exited.then((code) => code ?? 128),
       kill: () => proc.kill(),
     };

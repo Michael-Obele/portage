@@ -2376,6 +2376,30 @@ describe("send stream relay gate", () => {
     const { Adb } = await import("../src/device/adb.ts");
     expect(typeof Adb.prototype.shellStreamIn).toBe("function");
   });
+
+  test("shellStreamIn pipes host bytes into the phone's shell command", async () => {
+    const { Adb } = await import("../src/device/adb.ts");
+    const { realSpawn } = await import("../src/util/spawn.ts");
+    const dir = await mkdtemp(join(tmpdir(), "shell-in-"));
+    try {
+      const fake = join(dir, "adb");
+      await writeFile(
+        fake,
+        `#!/bin/sh\nif [ "$3" = "shell" ] && [ "$4" = "-T" ]; then exec cat > "${join(dir, "out.bin")}"; fi\nexit 9\n`,
+      );
+      await Bun.$`chmod +x ${fake}`.quiet();
+      const adb = new Adb(fake, realSpawn);
+      const payload = Uint8Array.from([0x0d, 0x0a, 0x00, 0xff, 0x41]);
+
+      const proc = await adb.shellStreamIn("S", "cat");
+      await proc.stdin.write(payload);
+      await proc.stdin.end();
+      expect(await proc.exited).toBe(0);
+      expect([...(await Bun.file(join(dir, "out.bin")).bytes())]).toEqual([...payload]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("send archive mount", () => {

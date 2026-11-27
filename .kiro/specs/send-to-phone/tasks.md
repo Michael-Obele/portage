@@ -408,7 +408,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send stream relay gate`).
     - Test: reads the newest `bench/results/*-send-s1-binary-stream.json`, and fails unless its `verdict.result` is `pass`. The stream clause of Property 21: a stream copy counts only when the bytes equal the size and both stream processes exit 0.
     - Done when: with the S1 record at `fail`, `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send stream relay gate"` fails with "the S1 record does not allow the stream relay". With `pass`, it fails because `streamRelay` does not exist yet.
-  - [~] 7.2 Build shellStreamIn. Gate: S1
+  - [x] 7.2 Build shellStreamIn. Gate: S1
     - Requirements: R8.1. Design: §3.6. SD-8, RK-1.
     - Files: `src/device/adb.ts`.
     - Build: `shellStreamIn(serial, command, signal?)` runs `adb shell -T <command>` with a pipe on stdin. It returns a `StreamProcess` whose `stdin` is a `FileSink`.
