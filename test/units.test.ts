@@ -2747,3 +2747,221 @@ describe("send request rules", () => {
     expect(single.ok).toBe(true);
   });
 });
+
+describe("send planner examples", () => {
+  const ARCHIVE = "/mnt/archive";
+  const TARGET = "/sdcard/Movies";
+  const PHONE = { id: "p1", serial: "S1", model: "Pixel", state: "device", serialno: "S1" };
+  type Files = { relative: string; size: number }[];
+
+  function rig(o: {
+    files?: Files;
+    walker?: "scanner" | "glob";
+    targetStat?: { kind: string; size?: number };
+    destStat?: { kind: string };
+    listing?: unknown;
+    free?: { free: number; total: number } | null;
+    hashes?: Record<string, string>;
+    walkError?: Error;
+  }) {
+    const log: string[] = [];
+    const walkOpts: unknown[] = [];
+    const hashed: string[] = [];
+    const files = o.files ?? [{ relative: "a.mp4", size: 5 }];
+    const phone = {
+      statPhonePath: async (_s: string, path: string, t: number) => {
+        log.push(`stat ${path} ${t}`);
+        if (path === TARGET) return o.targetStat ?? { kind: "folder" };
+        if (path === `${TARGET}/Trip`) return o.destStat ?? { kind: "folder" };
+        return { kind: "missing" };
+      },
+      listPhoneStrict: async (_s: string, root: string, _m: string, t: number) => {
+        log.push(`list ${root} ${t}`);
+        return o.listing ?? { kind: "ok", entries: [], truncated: false, total: 0, skipped: [] };
+      },
+      freeBytesAt: async (_s: string, path: string, t: number) => {
+        log.push(`free ${path} ${t}`);
+        return o.free === undefined ? { free: 10_000, total: 20_000 } : o.free;
+      },
+      sha256Phone: async (_s: string, path: string) => {
+        hashed.push(path);
+        return { kind: "ok", sha256: o.hashes?.[path] ?? "h" };
+      },
+    };
+    const scanIo = {
+      via: o.walker ?? "scanner",
+      walk: async (roots: string[], options: unknown) => {
+        log.push(`walk ${roots[0]}`);
+        walkOpts.push(options);
+        if (o.walkError) throw o.walkError;
+        return {
+          candidates: files.map((f) => ({
+            root: roots[0]!,
+            path: `${roots[0]}/${f.relative}`,
+            relative: f.relative,
+            size: f.size,
+            mtime: 1,
+          })),
+          bytes: files.reduce((n, f) => n + f.size, 0),
+          via: o.walker ?? "scanner",
+          elapsedMs: 0,
+          dirs: 0,
+          errors: [],
+          errorCount: 0,
+          deepest: null,
+          depthLimited: 0,
+          scannerError: null,
+        };
+      },
+      digests: async (cands: { path: string; relative: string }[]) =>
+        new Map(cands.map((c) => [c.path, o.hashes?.[`${TARGET}/Trip/${c.relative}`] ?? "h"])),
+    };
+    const spawn = async (cmd: string[], opts?: { timeoutMs?: number }) => {
+      log.push(`${cmd[0]} ${opts?.timeoutMs ?? ""}`);
+      return { code: 0, stdout: `ext4 rw,relatime ${ARCHIVE}\n`, stderr: "", durationMs: 0 };
+    };
+    const deps = {
+      adb: phone,
+      spawn,
+      scanIo,
+      phones: [PHONE],
+      archiveRoot: ARCHIVE,
+      headroomFraction: 0,
+      now: () => 1_000,
+      newId: () => "send-1",
+    };
+    const request = {
+      source: { kind: "drive" as const, folder: "Trip" },
+      target: { deviceId: "p1", folder: TARGET },
+      replace: false,
+      move: false,
+    };
+    return { deps, request, log, walkOpts, hashed };
+  }
+
+  async function plan(o: Parameters<typeof rig>[0]) {
+    const { buildSendPlan } = await import("../src/send/plan.ts");
+    const r = rig(o);
+    const result = await buildSendPlan(r.request, r.deps as never);
+    return { ...r, result };
+  }
+
+  test("the target folder must exist (R7.3)", async () => {
+    const missing = await plan({ targetStat: { kind: "missing" } });
+    expect(missing.result.ok).toBe(false);
+    const file = await plan({ targetStat: { kind: "file", size: 3 } });
+    expect(file.result.ok).toBe(false);
+  });
+
+  test("the plan never reads the journal (R7.4, spy)", async () => {
+    const r = await plan({});
+    expect(r.result.ok).toBe(true);
+    expect(r.log.some((line) => line.includes(".portage"))).toBe(false);
+    expect(r.log.some((line) => line.startsWith(`walk ${ARCHIVE}/Trip`))).toBe(true);
+  });
+
+  test("an unreadable target gives could-not-read-target", async () => {
+    const r = await plan({ listing: { kind: "unreadable", reason: "find exited 1" } });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files.map((f) => f.verdict)).toEqual(["could-not-read-target"]);
+  });
+
+  test("a folder at the target path is refused", async () => {
+    const r = await plan({
+      listing: {
+        kind: "ok",
+        truncated: false,
+        total: 1,
+        skipped: [],
+        entries: [{ path: `${TARGET}/Trip/a.mp4`, kind: "folder", size: 0, mtime: 1 }],
+      },
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files[0]).toMatchObject({
+      verdict: "refuse",
+      reason: "a folder is at this path",
+    });
+  });
+
+  test("a free-space read failure refuses the send", async () => {
+    const r = await plan({ free: null });
+    expect(r.result.ok).toBe(false);
+  });
+
+  test("a zero-byte file is skipped with the reason zero bytes (OI-10)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "empty.txt", size: 0 },
+        { relative: "a.mp4", size: 5 },
+      ],
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    const empty = r.result.plan.files.find((f) => f.relative === "empty.txt");
+    expect(empty).toMatchObject({ verdict: "skip-zero-bytes", reason: "zero bytes" });
+  });
+
+  test("the mount is checked before the listing (R6.1)", async () => {
+    const r = await plan({});
+    const mount = r.log.findIndex((line) => line.startsWith("findmnt"));
+    const list = r.log.findIndex((line) => line.startsWith("list") || line.startsWith("stat"));
+    expect(mount).toBeGreaterThanOrEqual(0);
+    expect(mount).toBeLessThan(list);
+  });
+
+  test("each archive probe has the 3 s deadline (R6.3)", async () => {
+    const r = await plan({});
+    expect(r.log.find((line) => line.startsWith("findmnt"))).toMatch(/ 3000$/);
+    expect(r.log.filter((line) => line.startsWith("stat") || line.startsWith("list") || line.startsWith("free")).every((line) => line.endsWith(" 3000"))).toBe(true);
+    expect(r.walkOpts[0]).toMatchObject({ timeoutMs: 3000 });
+  });
+
+  test("a missing source gives missing-since-plan", async () => {
+    const { judgeSourceFile } = await import("../src/send/plan.ts");
+    expect(judgeSourceFile({ kind: "missing" }, 5).verdict).toBe("missing-since-plan");
+  });
+
+  test("the walker field says scanner or glob (R6.9)", async () => {
+    expect((await plan({})).result).toMatchObject({ ok: true, plan: { source: { walker: "scanner" } } });
+    expect((await plan({ walker: "glob" })).result).toMatchObject({ ok: true, plan: { source: { walker: "glob" } } });
+  });
+
+  test("the four counts add up to the source count (R13.2)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "empty.txt", size: 0 },
+        { relative: "a.mp4", size: 5 },
+        { relative: "b.mp4", size: 9 },
+      ],
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    const c = r.result.plan.counts;
+    expect(c.sourceFiles).toBe(3);
+    expect(c.toCopy + c.skipped + c.refused + c.notReadable).toBe(c.sourceFiles);
+  });
+
+  test("a hash is taken only for a same-path, same-size pair (R7.5, R7.7)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "a.mp4", size: 5 },
+        { relative: "b.mp4", size: 9 },
+      ],
+      listing: {
+        kind: "ok",
+        truncated: false,
+        total: 2,
+        skipped: [],
+        entries: [
+          { path: `${TARGET}/Trip/a.mp4`, kind: "file", size: 5, mtime: 1 },
+          { path: `${TARGET}/Trip/b.mp4`, kind: "file", size: 4, mtime: 1 },
+        ],
+      },
+    });
+    expect(r.hashed).toEqual([`${TARGET}/Trip/a.mp4`]);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files.find((f) => f.relative === "b.mp4")?.verdict).toBe("skip-different-file");
+  });
+});

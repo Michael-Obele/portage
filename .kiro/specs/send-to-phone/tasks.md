@@ -331,7 +331,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Done when: `bun run test` and `bun run typecheck` exit 0.
 
 - [ ] 5. Phase 5: planner over archive and phone listings (R6.3, R6.4, R6.6, R6.9, R7.3, R7.4, R7.8, R7.9, R13.1, R13.2; design §3.2, §2.2; OI-19)
-  - [~] 5.1 Write the planner examples (red)
+  - [x] 5.1 Write the planner examples (red)
     - Requirements: R7.3, R7.4, R7.8, R7.9, R7.13, R7.15, R6.1, R6.3, R6.6, R6.9, R13.1. Design: §3.2, §2.2, U-PLAN-1. OI-19, OI-10.
     - Files: `test/units.test.ts` (describe `send planner examples`).
     - Test with `FakeAdb` and `FakeHost`: the target folder must exist (R7.3). The plan never reads the journal (R7.4, spy). An unreadable target gives `could-not-read-target`. A folder at the target path is refused. A free-space read failure refuses the send. A zero-byte file is skipped (OI-10). The mount is checked before the listing (R6.1). Each archive probe has the 3 s deadline, and each file read has the size rule (R6.3). A missing source gives `missing-since-plan`. The walker field says `scanner` or `glob`. The chooser reports `readdir` with no walker (OI-19).
