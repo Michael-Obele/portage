@@ -1,5 +1,85 @@
 /**
- * Relays and the hash pump (design §3.4). Built in Phase 6.
+ * Relays and the hash pump (design §3.4). A relay that moves no bytes for
+ * `stallMs` is stalled (EH-5, D18).
  */
 
-export {};
+export type RelayName = "stream" | "temp-file";
+
+export interface RelayOutcome {
+  kind: "copied" | "failed" | "stalled" | "cancelled";
+  bytes: number;
+  hostSha256: string | null;
+  sourceExit: number | null;
+  targetExit: number | null;
+  reason: string | null;
+}
+
+/** Whole seconds of silence for the progress view, from 10 s on (R13.11). */
+export function silenceSeconds(ms: number): number | null {
+  return ms >= 10_000 ? Math.floor(ms / 1000) : null;
+}
+
+/** The stream relay only when S1 passed; the temporary file relay otherwise (D3). */
+export function chooseRelay(s1Record: unknown): RelayName {
+  const result = (s1Record as { verdict?: { result?: unknown } } | null)?.verdict?.result;
+  return result === "pass" ? "stream" : "temp-file";
+}
+
+/** A stream copy counts only when every byte arrived and both exits are 0 (R8.6). */
+export function countsAsCopied(
+  outcome: Pick<RelayOutcome, "bytes" | "sourceExit" | "targetExit">,
+  size: number,
+): boolean {
+  return outcome.bytes === size && outcome.sourceExit === 0 && outcome.targetExit === 0;
+}
+
+/** Fires `onStall` once when `stallMs` pass with no byte. The clock is injected for tests. */
+export class StallWatchdog {
+  private last: number;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private done = false;
+
+  constructor(
+    private readonly stallMs: number,
+    private readonly onStall: () => void,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.last = now();
+    this.arm();
+  }
+
+  /** Any byte moved resets the clock (R8.7). */
+  touch(bytes: number): void {
+    if (bytes <= 0 || this.done) return;
+    this.last = this.now();
+    this.arm();
+  }
+
+  /** Called by the timer, and by tests that drive the clock. */
+  check(): void {
+    if (this.done) return;
+    if (this.silentForMs() >= this.stallMs) {
+      this.stop();
+      this.onStall();
+    } else {
+      this.arm();
+    }
+  }
+
+  stop(): void {
+    this.done = true;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  silentForMs(): number {
+    return this.now() - this.last;
+  }
+
+  private arm(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    if (this.done) return;
+    const left = Math.max(0, this.stallMs - this.silentForMs());
+    this.timer = setTimeout(() => this.check(), left);
+  }
+}

@@ -352,7 +352,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send stall`).
     - Test: `Feature: send-to-phone, Property 22: a silent relay stalls after 30 seconds, and the screen says so after 10`. The watchdog fails its file as "stalled" exactly when silence reaches 30 s before the next byte or the end. The progress view shows whole seconds of silence once silence reaches 10 s.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 22:"` fails, because `StallWatchdog` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.2 Build StallWatchdog
+  - [x] 6.2 Build StallWatchdog
     - Requirements: R8.7, R13.11. Design: §3.4. D18.
     - Files: `src/send/relay.ts` (new).
     - Build: class `StallWatchdog` with `touch`, `stop`, and `silentForMs`, on an injectable clock.
@@ -362,7 +362,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send relay choice`).
     - Test: `Feature: send-to-phone, Property 21: the relay is chosen by the spike, and a stream copy counts only when complete`. `chooseRelay(s1Record)` returns the stream relay only when `verdict.result` is `pass`, and otherwise the temporary-file relay. `countsAsCopied` is true only when the byte count equals the size and both exits are 0.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` fails, because `chooseRelay` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.4 Build chooseRelay and countsAsCopied
+  - [x] 6.4 Build chooseRelay and countsAsCopied
     - Requirements: R8.1, R8.2, R8.6. Design: §2.5. D3.
     - Files: `src/send/relay.ts`.
     - Build: `chooseRelay(s1Record)`, which reads the S1 record from `bench/results/`, and `countsAsCopied(outcome, size)`.
