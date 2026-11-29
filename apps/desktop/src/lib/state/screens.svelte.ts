@@ -45,14 +45,21 @@ import {
 	asBoolean,
 	asOneOf,
 	asPlanFilters,
+	asStringArray,
 	browserPrefs,
 	readPref,
 	writePref,
 	type PrefStore
 } from "#lib/state/prefs.ts";
 
-/** A scan scope: the engine's own roots, or everything on the destination drive. */
-export type ScanScope = "configured" | "drive";
+/** A scan scope: the folders a person picked, or everything on the drive. */
+export type ScanScope = "folders" | "drive";
+
+/** What a scan compares. The first two read no file content. */
+export type DupeMode = "identical" | "name" | "name-and-size";
+
+/** How close two names must be. */
+export type DupeLevel = "exact" | "high" | "medium" | "loose";
 
 /**
  * The Plan screen.
@@ -102,7 +109,13 @@ export class DupesScreen {
 	staleSelection = $state(false);
 	pendingConfirm = $state<NeedsConfirmFrame | null>(null);
 	sheetOpen = $state(false);
-	scope = $state<ScanScope>("configured");
+	scope = $state<ScanScope>("folders");
+	/** The folders a scan is pointed at. Empty means "nothing to scan yet". */
+	folders = $state<string[]>([]);
+	/** What a scan compares. `name-and-size` needs no file reads. */
+	mode = $state<DupeMode>("name-and-size");
+	/** How close two names must be. */
+	level = $state<DupeLevel>("high");
 	/**
 	 * What the drive's trash is still holding.
 	 *
@@ -115,6 +128,8 @@ export class DupesScreen {
 	trash = $state.raw<TrashFrame | null>(null);
 	trashBusy = $state(false);
 	emptying = $state(false);
+	/** A restore is in flight; the Undo rows are one at a time. */
+	restoring = $state(false);
 	/**
 	 * What the open empty-sheet is about: `null` = the whole trash, an array =
 	 * those day folders. Remembered because the CONFIRM must not widen the scope
@@ -129,17 +144,59 @@ export class DupesScreen {
 
 	constructor(prefs: PrefStore | null) {
 		this.#prefs = prefs;
-		this.scope = readPref(prefs, PREF_KEYS.dupesScope, asOneOf(["configured", "drive"]), "configured");
+		this.scope = readPref(prefs, PREF_KEYS.dupesScope, asOneOf(["folders", "drive"]), "folders");
+		this.folders = readPref(prefs, PREF_KEYS.dupesFolders, asStringArray, []);
+		this.mode = readPref(
+			prefs,
+			PREF_KEYS.dupesMode,
+			asOneOf(["identical", "name", "name-and-size"]),
+			"name-and-size"
+		);
+		this.level = readPref(
+			prefs,
+			PREF_KEYS.dupesLevel,
+			asOneOf(["exact", "high", "medium", "loose"]),
+			"high"
+		);
 	}
 
 	/** Change what a scan covers. The report belongs to the old scope and goes. */
 	setScope(next: ScanScope): void {
 		if (next === this.scope) return;
 		this.scope = next;
+		this.#discardReport();
+		writePref(this.#prefs, PREF_KEYS.dupesScope, next);
+	}
+
+	/** Replace the chosen folders. The report belongs to the old set and goes. */
+	setFolders(next: string[]): void {
+		this.folders = next;
+		this.#discardReport();
+		writePref(this.#prefs, PREF_KEYS.dupesFolders, next);
+	}
+
+	/** Change what is compared. The report answers a different question now. */
+	setMode(next: DupeMode): void {
+		if (next === this.mode) return;
+		this.mode = next;
+		this.#discardReport();
+		writePref(this.#prefs, PREF_KEYS.dupesMode, next);
+	}
+
+	/** Change the name bar. Same reasoning as `setMode`. */
+	setLevel(next: DupeLevel): void {
+		if (next === this.level) return;
+		this.level = next;
+		this.#discardReport();
+		writePref(this.#prefs, PREF_KEYS.dupesLevel, next);
+	}
+
+	/** A report whose question changed, or whose files moved, is no longer the answer. */
+	#discardReport(): void {
 		this.scan = null;
 		this.selection = new Set();
 		this.staleSelection = false;
-		writePref(this.#prefs, PREF_KEYS.dupesScope, next);
+		this.scannedAt = null;
 	}
 }
 
@@ -339,11 +396,34 @@ export function routeFrame(
 			return;
 		}
 		case "dupes": {
+			// A cancelled or failed scan carries no report. Painting its zeros over
+			// an existing one would turn "stopped" into "no duplicates found".
+			if (frame.phase === "cancelled" || frame.phase === "failed") {
+				into.dupes.scanning = false;
+				into.dupes.failure =
+					frame.phase === "cancelled"
+						? {
+								what: "The scan was stopped.",
+								means:
+									"Nothing on the drive was changed, and no report was produced by the stopped run.",
+								todo: "Scan again when you want a fresh report.",
+								code: null
+							}
+						: {
+								what: frame.message ?? "The scan did not finish.",
+								means: "No report was produced, so this screen is not counting anything.",
+								todo: "Check the drive is still plugged in, then scan again.",
+								code: null
+							};
+				return;
+			}
 			into.dupes.scan = frame;
 			into.dupes.scannedAt = new Date();
+			into.dupes.scanning = false;
+			into.dupes.failure = null;
 			// A fresh report re-derives the default selection: tier 1 inside,
-			// tier 2 out. Keeping an old selection across a new scan would point
-			// keys at a report the engine no longer holds.
+			// everything else out. Keeping an old selection across a new scan would
+			// point keys at a report the engine no longer holds.
 			into.dupes.selection = selectionFor(frame.groups);
 			into.dupes.staleSelection = false;
 			return;

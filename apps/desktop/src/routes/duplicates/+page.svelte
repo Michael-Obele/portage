@@ -44,6 +44,7 @@
 	import { app } from '#lib/state/app.svelte.ts';
 	import { screens } from '#lib/state/screens.svelte.ts';
 	import { isInsideMount } from '#lib/util/mount.ts';
+	import { chooseFolders, revealPath } from '#lib/util/shell.ts';
 	import { formatBytes, plural, truncateFront } from '#lib/util/format.ts';
 	import { createNow } from '#lib/util/now.svelte.ts';
 	import { ageOf, dayAge } from '#lib/util/relative-time.ts';
@@ -73,8 +74,35 @@
 	const trash = $derived<TrashFrame | null>(screen.trash);
 	const trashBusy = $derived(screen.trashBusy);
 	const emptying = $derived(screen.emptying);
+	const restoring = $derived(screen.restoring);
 
 	const groups = $derived(scan?.groups ?? []);
+
+	/**
+	 * How many groups are mounted at once.
+	 *
+	 * MEASURED, not guessed: a real whole-drive name scan returned 5 262 groups
+	 * with 15 848 member rows, and mounting them all froze the webview hard
+	 * enough that no script would run. Fifty groups is a page a person can read;
+	 * the rest is one click away and the count is always on screen.
+	 */
+	const GROUPS_PAGE = 50;
+	/**
+	 * The page size, keyed by the report and the rule that produced it.
+	 *
+	 * Derived from the key rather than reset by an effect: a new scan or a new
+	 * comparison starts at page one because the key changed, with no state
+	 * written during render.
+	 */
+	let paging = $state<{ key: string; shown: number }>({ key: '', shown: GROUPS_PAGE });
+	const pageKey = $derived(`${scan?.scanId ?? ''}|${screen.mode}|${screen.level}`);
+	const shownCount = $derived(paging.key === pageKey ? paging.shown : GROUPS_PAGE);
+	const visibleGroups = $derived(groups.slice(0, shownCount));
+	const hiddenGroups = $derived(Math.max(0, groups.length - visibleGroups.length));
+
+	function showMoreGroups(): void {
+		paging = { key: pageKey, shown: shownCount + GROUPS_PAGE };
+	}
 	const totals = $derived(groupTotals(selection, groups));
 	/** A ticking clock, so "scanned 4 minutes ago" stays true while it is read. */
 	const clockNow = createNow();
@@ -127,6 +155,10 @@
 	 * configured roots are usually one folder on it.
 	 */
 	const scope = $derived(screen.scope);
+	/** The folders a scan is pointed at, when it is not the whole drive. */
+	const folders = $derived(screen.folders);
+	const mode = $derived(screen.mode);
+	const level = $derived(screen.level);
 
 	/** The longest mount that contains the destination, or `null`. */
 	const driveMount = $derived.by((): string | null => {
@@ -144,6 +176,22 @@
 		}
 		return best;
 	});
+
+	/**
+	 * Whether there is something to scan.
+	 *
+	 * The Scan button is dead until a target exists: a scan that silently falls
+	 * back to "whatever the config happens to say" is how a person tidies a
+	 * folder they never chose.
+	 */
+	const canScan = $derived(
+		scope === 'drive' ? driveMount !== null : folders.length > 0
+	);
+
+	/** The target roots, or `null` when the controls do not describe one. */
+	const targetRoots = $derived<string[] | null>(
+		scope === 'drive' ? (driveMount === null ? null : [driveMount]) : folders
+	);
 
 	/**
 	 * A dead engine is a condition of the world, not an event to copy into state:
@@ -185,7 +233,11 @@
 		// above the strip made the screen look generated, and gave a reader two
 		// places to check for one fact.
 		if (current !== null) return '';
-		return 'Compares the roots this config scans for files that are byte-identical, then for the same episode in two releases. Nothing moves until you pick it.';
+		return mode === 'identical'
+			? 'Reads every byte of every same-size file to prove a copy. Slow on a whole drive; Cancel stops it.'
+			: mode === 'name'
+				? 'Compares names without reading any file content. A lead, not proof: open the folder and look before deleting.'
+				: 'Compares names and sizes without reading any file content, so a whole drive takes seconds. Nothing moves until you pick it.';
 	});
 
 	const stats = $derived.by(() => {
@@ -195,7 +247,7 @@
 			{
 				label: 'Groups',
 				value: plural(current.groups.length, 'group'),
-				hint: `${plural(current.tier1Count, 'byte-identical group')} · ${plural(current.tier2Count, 'same-episode group')}`
+				hint: `${plural(current.tier1Count, 'byte-identical group')} · ${plural(current.tier2Count, 'same-episode group')}${(current.tier3Count ?? 0) > 0 ? ` · ${plural(current.tier3Count ?? 0, 'name group')}` : ''}`
 			},
 			{
 				label: 'Reclaimable',
@@ -265,67 +317,87 @@
 		scanStartedAt === null ? 0 : Math.max(0, Math.floor((clockNow.now - scanStartedAt) / 1000))
 	);
 
-	/** Set by Stop, so the aborted scan does not raise a failure band. */
-	let stopRequested = false;
-
 	/**
 	 * Stop a scan.
 	 *
-	 * The engine runs a scan as ONE command and reads no further input until it
-	 * returns, so there is nothing to send it mid-flight. The honest stop is a
-	 * restart: the shell kills the engine and brings a new one up, which ends the
-	 * child scanner too. That is blunt, and it is the only lever the protocol has
-	 * today — the alternative is a scrollbar of lies over a three-hour scan.
+	 * A real cancel. The scan runs on the engine's own task, so this line is read
+	 * while it works; the engine kills the walker child. It used to be impossible
+	 * for one reason only: the command loop is sequential, so nothing could be
+	 * read while a scan was being awaited. Backgrounding the scan fixed that.
+	 *
+	 * The stop itself is reported by the engine's `cancelled` frame, which is what
+	 * tells the person nothing was changed. A refusal here only means the scan had
+	 * already finished, so it is not a failure.
 	 */
-	async function stopScan(): Promise<void> {
-		stopRequested = true;
+	async function cancelScan(): Promise<void> {
 		screen.failure = null;
 		try {
-			await app.restartEngine();
-		} catch (error) {
-			screen.failure = failureBand(error, 'dupes');
-		} finally {
-			screen.scanning = false;
+			await app.port.send('dupes.cancel', {});
+		} catch {
+			// Already finished; its report is on the way and it is the truth.
 		}
 	}
 
-	async function scanNow(): Promise<void> {
-		if (busy) return;
+	/**
+	 * Start a scan.
+	 *
+	 * The answer comes back at once (`started: true`); the report arrives as a
+	 * `dupes` frame, and THAT is what clears `scanning`. Clearing it here would
+	 * race a whole-drive scan and show an empty screen while it ran.
+	 *
+	 * A FIRST scan re-reads the drive. A repeat reuses the engine's walk, which
+	 * makes pressing Scan again instant; `Re-read drive` is the deliberate
+	 * refresh. `refresh: false` on a mode change is the same path.
+	 */
+	async function scanNow(options: { refresh?: boolean } = {}): Promise<void> {
+		if (scanning) return;
+		const roots = targetRoots;
+		if (roots === null || roots.length === 0) return;
 		screen.scanning = true;
-		scanStartedAt = Date.now();		screen.failure = null;
-		// NOT cleared here. A report is stale until a FRESH one lands (the frame
-		// handler clears the flag), because a failed re-scan after a move must not
-		// leave the old report tickable — that is how the last surviving copy got
-		// offered again.
+		scanStartedAt = Date.now();
+		screen.failure = null;
 		try {
-			// `{}` means "the engine's own roots"; the report arrives as a frame.
-			if (scope === 'drive' && driveMount === null) {
-				// Refuse, rather than scan the configured roots while the toggle
-				// says "Whole drive". Reached when the archive drive is unplugged,
-				// or when a deep link lands before the volume list is loaded.
-				screen.failure = {
-					what: 'The archive drive is not mounted.',
-					means:
-						'A whole-drive scan needs the mount that holds the destination, and the system disk is never scanned in its place.',
-					todo: 'Plug the drive in and read drives on Home, or switch the scope to the configured folders.',
-					code: null
-				};
-				return;
-			}
-			const roots = scope === 'drive' && driveMount !== null ? [driveMount] : undefined;
-			await app.port.send('dupes.scan', roots === undefined ? {} : { roots });
+			await app.port.send('dupes.scan', {
+				roots,
+				mode: screen.mode,
+				similarity: screen.level,
+				refresh: options.refresh ?? scan === null
+			});
 			// A scan says nothing about the trash, and "reclaimable" is only half
 			// the story until the person knows what is already waiting to be freed.
 			void refreshTrash();
 		} catch (error) {
-			// A scan the person stopped by restarting the engine must not come back
-			// as a failure band: nothing failed, they asked for it to end.
-			if (!stopRequested) screen.failure = failureBand(error, 'dupes');
-		} finally {
-			stopRequested = false;
-			scanStartedAt = null;
 			screen.scanning = false;
+			scanStartedAt = null;
+			screen.failure = failureBand(error, 'dupes');
 		}
+	}
+
+	/**
+	 * Re-cut the same walk under a new rule.
+	 *
+	 * A mode or similarity change throws the report away (it answered a different
+	 * question), so this rebuilds it without touching the drive. Cheap enough to
+	 * run on every change, which is the point: the same list, compared as often
+	 * as you like.
+	 */
+	function applyRuleChange(): void {
+		if (scanning) return;
+		if (targetRoots === null || targetRoots.length === 0) return;
+		void scanNow({ refresh: false });
+	}
+
+	/** Pick folders with the system picker. Cancelling keeps the old choice. */
+	async function askFolders(): Promise<void> {
+		const picked = await chooseFolders(driveMount ?? undefined);
+		if (picked === null) return;
+		screen.setFolders(picked);
+		screen.setScope('folders');
+	}
+
+	/** Drop one chosen folder. */
+	function removeFolder(path: string): void {
+		screen.setFolders(folders.filter((folder) => folder !== path));
 	}
 
 	/**
@@ -402,6 +474,61 @@
 			screen.applying = false;
 		}
 	}
+	/**
+	 * Put moved files back where they came from.
+	 *
+	 * Keys only: the engine holds what each key means, so this screen cannot name
+	 * a path to write to. The engine refuses rather than overwrite, so this needs
+	 * no typed-word sheet — it is the inverse of a delete.
+	 */
+	async function restoreMoves(keys: string[]): Promise<void> {
+		if (keys.length === 0 || restoring) return;
+		screen.restoring = true;
+		screen.failure = null;
+		try {
+			const answer = await app.port.send('trash.restore', { keys });
+			const record: Record<string, unknown> = { ...answer };
+			const restored = typeof record['restored'] === 'number' ? record['restored'] : 0;
+			const refusals = Array.isArray(record['refused'])
+				? (record['refused'] as Array<{ reason?: string }>)
+				: [];
+			const refused = refusals.length;
+			if (restored > 0) {
+				// A file came back onto the drive, so the report no longer describes
+				// it — a stale "no duplicates found" after an undo is a lie.
+				screen.staleSelection = true;
+			}
+			await refreshTrash();
+			// Same as after a move: the report belongs to the old drive, so rebuild
+			// it before anything else is offered. `refresh: true` because a restore
+			// is exactly the change a cached walk cannot have seen.
+			if (restored > 0) await scanNow({ refresh: true });
+			app.pushNotice(
+				refused > 0 ? 'warn' : 'info',
+				refused > 0
+					? `Restored ${plural(restored, 'file')}; ${plural(refused, 'file')} refused.`
+					: `Restored ${plural(restored, 'file')} to where they came from.`
+			);
+			if (refused > 0) {
+				// The ENGINE's reason, not a guess between two causes.
+				const first = refusals[0]?.reason ?? 'the file could not be put back';
+				screen.failure = {
+					what:
+						refused === 1
+							? `1 file could not be put back: ${first}`
+							: `${plural(refused, 'file')} could not be put back (first: ${first})`,
+					means: 'Nothing was overwritten, and the refused files are still in the trash.',
+					todo: 'Fix what the reason names, then restore again.',
+					code: null
+				};
+			}
+		} catch (error) {
+			screen.failure = failureBand(error, 'dupes');
+		} finally {
+			screen.restoring = false;
+		}
+	}
+
 	/**
 	 * Read the trash.
 	 *
@@ -533,21 +660,17 @@
 				disabled={busy}
 				onValueChange={(value) => {
 					// bits-ui emits '' when the active item is clicked again. That is
-					// not "switch to configured" — it is "nothing selected", and a
-					// silent scope change would throw the report away.
+					// not a scope change — it is "nothing selected".
 					if (value === '') return;
-					// The method clears the report, the selection and the stale flag,
-					// AND remembers the choice — this handler used to do the clearing
-					// inline and never persist, so the toggle reset on every restart.
-					screen.setScope(value === 'drive' ? 'drive' : 'configured');
+					screen.setScope(value === 'drive' ? 'drive' : 'folders');
 				}}
 			>
 				<ToggleGroupItem
-					value="configured"
+					value="folders"
 					class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
-					title="The folders this config already scans"
+					title="Only the folders you choose below"
 				>
-					Configured folders
+					Chosen folders
 				</ToggleGroupItem>
 				<ToggleGroupItem
 					value="drive"
@@ -558,22 +681,183 @@
 					Whole drive
 				</ToggleGroupItem>
 			</ToggleGroup>
-			<Button
-				class={CONTROL}
-				size="sm"
-				disabled={busy || driveUnknown}
-				title={driveUnknown
-					? 'Reading the drives first — a whole-drive scan needs to know the mount'
-					: ''}
-				onclick={() => void scanNow()}
-			>
-				{scan === null ? 'Scan for duplicates' : 'Scan again'}
-			</Button>
+			{#if scanning}
+				<Button class={CONTROL} size="sm" variant="outline" onclick={() => void cancelScan()}>
+					Cancel scan
+				</Button>
+			{:else}
+				<Button
+					class={CONTROL}
+					size="sm"
+					disabled={!canScan || driveUnknown}
+					title={driveUnknown
+						? 'Reading the drives first — a whole-drive scan needs to know the mount'
+						: !canScan
+							? 'Choose at least one folder first'
+							: ''}
+					onclick={() => void scanNow()}
+				>
+					{scan === null ? 'Scan for duplicates' : 'Scan again'}
+				</Button>
+			{/if}
 		</div>
 	{/snippet}
 </PageHeader>
 
 <div class="flex flex-col gap-4 px-6 pb-8">
+	<!-- Choosing what to compare lives in its own block, not in the scan button.
+	     A scan you can press with nothing chosen is a scan that tidies somewhere
+	     you did not mean. -->
+	<section class="flex flex-col gap-3 rounded-surface border border-border bg-card p-4">
+		<div class="flex flex-wrap items-center gap-2">
+			<h2 class="text-lead font-medium text-foreground">Compare</h2>
+			{#if scope === 'folders'}
+				<Button class={CONTROL} size="sm" variant="outline" disabled={busy} onclick={() => void askFolders()}>
+					{folders.length === 0 ? 'Choose folders…' : 'Change folders…'}
+				</Button>
+			{:else}
+				<span class="font-mono text-label break-all text-muted-foreground">
+					{driveMount ?? 'no drive mounted'}
+				</span>
+			{/if}
+		</div>
+
+		{#if scope === 'folders'}
+			{#if folders.length === 0}
+				<p class="measure text-body text-muted-foreground">
+					Pick one or more folders. Nothing is scanned until you do, and a folder you have not
+					chosen is never read.
+				</p>
+			{:else}
+				<ul class="flex flex-wrap items-center gap-2">
+					{#each folders as folder (folder)}
+						<li
+							class="flex max-w-full items-center gap-1 rounded-control border border-border bg-background px-2 py-1"
+						>
+							<span class="min-w-0 font-mono text-label break-all text-foreground" title={folder}>
+								{truncateFront(folder, 64)}
+							</span>
+							<Button
+								class={CONTROL}
+								size="xs"
+								variant="ghost"
+								disabled={busy}
+								title={`Remove ${folder}`}
+								onclick={() => removeFolder(folder)}
+							>
+								Remove
+							</Button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/if}
+
+		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+			<div class="flex items-center gap-2">
+				<span class="text-label text-muted-foreground">Look for</span>
+				<ToggleGroup
+					type="single"
+					value={mode}
+					spacing={0}
+					aria-label="What to compare"
+					class="h-8 gap-0 rounded-control bg-muted p-0.5"
+					disabled={busy}
+					onValueChange={(value) => {
+						if (value === '') return;
+						screen.setMode(value === 'name' || value === 'identical' ? value : 'name-and-size');
+						applyRuleChange();
+					}}
+				>
+					<ToggleGroupItem
+						value="name-and-size"
+						class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+						title="Same or similar name AND the same size — reads no file content"
+					>
+						Name + size
+					</ToggleGroupItem>
+					<ToggleGroupItem
+						value="name"
+						class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+						title="Same or similar name only — reads no file content"
+					>
+						Name
+					</ToggleGroupItem>
+					<ToggleGroupItem
+						value="identical"
+						class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+						title="Read every byte and hash it — slow on a whole drive, proves a copy"
+					>
+						Bytes
+					</ToggleGroupItem>
+				</ToggleGroup>
+			</div>
+
+			{#if mode !== 'identical'}
+				<div class="flex items-center gap-2">
+					<span class="text-label text-muted-foreground">Name match</span>
+					<ToggleGroup
+						type="single"
+						value={level}
+						spacing={0}
+						aria-label="How close a name must be"
+						class="h-8 gap-0 rounded-control bg-muted p-0.5"
+						disabled={busy}
+						onValueChange={(value) => {
+							if (value === '') return;
+							screen.setLevel(
+								value === 'exact' || value === 'medium' || value === 'loose' ? value : 'high'
+							);
+							applyRuleChange();
+						}}
+					>
+						<ToggleGroupItem
+							value="exact"
+							class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+							title="Identical after release tags are removed"
+						>
+							Exact
+						</ToggleGroupItem>
+						<ToggleGroupItem
+							value="high"
+							class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+							title="90% alike — a safe default"
+						>
+							High
+						</ToggleGroupItem>
+						<ToggleGroupItem
+							value="medium"
+							class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+							title="80% alike — catches a typo"
+						>
+							Medium
+						</ToggleGroupItem>
+						<ToggleGroupItem
+							value="loose"
+							class="h-7 min-w-0 rounded-[calc(var(--radius-control)-2px)] px-2 text-label tracking-normal normal-case data-[state=on]:bg-card data-[state=on]:text-foreground"
+							title="70% alike — noisy on purpose"
+						>
+							Loose
+						</ToggleGroupItem>
+					</ToggleGroup>
+				</div>
+			{/if}
+		</div>
+
+		<p class="measure text-caption text-muted-foreground">
+			{#if mode === 'identical'}
+				Reads every byte of every same-size file to prove a copy. Correct and slow: a whole drive
+				can take hours, and Cancel stops it.
+			{:else}
+				Compares names only, so it reads no file content and a whole drive finishes in seconds.
+				{#if mode === 'name-and-size'}
+					The size must match too, which is a much stronger signal.
+				{/if}
+				A name match is a lead, not proof — open the folder and look before deleting anything.
+			{/if}
+		</p>
+	</section>
+
 	<StatStrip items={stats} />
 
 	{#if scan !== null}
@@ -582,13 +866,41 @@
 		     missing binary rather than a slow drive. -->
 		<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
 			<span data-numeric>
-				Walked {plural(scan.io.dirs, 'folder')} in {(Math.max(scan.io.elapsedMs, 0) / 1000).toFixed(
-					1
-				)} s
+				{#if scan.walkCached}
+					<!-- The walk happened for an earlier scan, so its time is not this
+					     scan's speed. Saying it in the past tense is the honest form. -->
+					Walked {plural(scan.io.dirs, 'folder')} earlier in {(Math.max(scan.io.elapsedMs, 0) / 1000).toFixed(
+						1
+					)} s
+				{:else}
+					Walked {plural(scan.io.dirs, 'folder')} in {(Math.max(scan.io.elapsedMs, 0) / 1000).toFixed(
+						1
+					)} s
+				{/if}
 				{scan.io.via === 'scanner' ? 'with the fast scanner' : 'with the built-in walker'}.
 			</span>
 			{#if scannedAge !== null}
 				<span data-numeric>Scanned {scannedAge === 'now' ? 'just now' : scannedAge}.</span>
+			{/if}
+			{#if (scan.mode ?? 'identical') !== 'identical'}
+				<!-- What the comparison actually looked at. A fuzzy stage that ran out
+				     of budget reports the number it managed, not the number it wanted. -->
+				<span data-numeric>Compared {plural(scan.comparedNames ?? 0, 'name')}.</span>
+			{/if}
+			{#if scan.walkCached}
+				<span class="flex items-center gap-2">
+					Reused the previous walk, so nothing was re-read.
+					<Button
+						class={CONTROL}
+						size="xs"
+						variant="outline"
+						disabled={busy}
+						title="Re-read every folder from disk instead of reusing the last walk"
+						onclick={() => void scanNow({ refresh: true })}
+					>
+						Re-read drive
+					</Button>
+				</span>
 			{/if}
 			{#if scan.io.errorCount > 0}
 				<span class="text-warning" data-numeric>
@@ -706,6 +1018,67 @@
 		</section>
 	{/if}
 
+	{#if (trash?.moves ?? []).length > 0}
+		<!-- The undo. A move is reversible only while the files are still in the
+		     trash, so this list lives beside the empty button, not somewhere else. -->
+		<section class="flex flex-col gap-3 rounded-surface border border-border bg-card p-4">
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<h2 class="text-lead font-medium text-foreground">Put back</h2>
+				<span class="text-label text-muted-foreground" data-numeric>
+					{plural((trash?.moves ?? []).length, 'file')} moved to the trash
+				</span>
+			</div>
+			<p class="measure text-body text-muted-foreground">
+				Restoring puts a file back where it came from. It never overwrites: if something now sits at
+				the original path, that file is refused and stays in the trash.
+			</p>
+			<ul class="divide-y divide-border rounded-surface border border-border">
+				{#each trash?.moves ?? [] as move (move.key)}
+					{@const at = move.relative.lastIndexOf('/')}
+					<li class="flex items-center gap-3 px-3 py-2">
+						<div class="flex min-w-0 flex-1 flex-col">
+							{#if at >= 0}
+								<span class="font-mono text-caption break-all text-muted-foreground">
+									{move.relative.slice(0, at)}/
+								</span>
+							{/if}
+							<span class="font-mono text-label break-all text-foreground" title={move.relative}>
+								{move.name}
+							</span>
+						</div>
+						<span class="shrink-0 font-mono text-label text-muted-foreground tabular-nums" data-numeric>
+							{formatBytes(move.size)}
+						</span>
+						<span class="shrink-0 text-caption text-muted-foreground" data-numeric>
+							{ageOf(move.at * 1000, clockNow.now)}
+						</span>
+						<Button
+							class={CONTROL}
+							size="xs"
+							variant="outline"
+							disabled={restoring || emptying || busy}
+							title={`Put ${move.name} back where it came from`}
+							onclick={() => void restoreMoves([move.key])}
+						>
+							Restore
+						</Button>
+					</li>
+				{/each}
+			</ul>
+			{#if (trash?.moves ?? []).length > 1}
+				<Button
+					class={CONTROL}
+					size="sm"
+					variant="outline"
+					disabled={restoring || emptying || busy}
+					onclick={() => void restoreMoves((trash?.moves ?? []).map((move) => move.key))}
+				>
+					Restore all {plural((trash?.moves ?? []).length, 'file')}
+				</Button>
+			{/if}
+		</section>
+	{/if}
+
 	<!-- The scan's own line, whenever one is running.
 	     A RE-scan keeps the previous report on screen (`Comparing the scan roots
 	     again`), so this must not live inside the "no report yet" branch: that is
@@ -719,10 +1092,10 @@
 				class={CONTROL}
 				size="xs"
 				variant="outline"
-				title="Restarts the engine, which stops the scan"
-				onclick={() => void stopScan()}
+				title="Stops the scan; nothing on the drive is changed"
+				onclick={() => void cancelScan()}
 			>
-				Stop
+				Cancel
 			</Button>
 		</div>
 	{/if}
@@ -735,19 +1108,32 @@
 		{#if !band}
 			<EmptyState
 				title="No scan yet"
-				body="Use Scan for duplicates above. It reads the configured roots and reports byte-identical files, then the same episode in two releases; nothing is moved until you select a copy and confirm it."
+				body="Choose the folders above, then scan. By default it compares names and sizes without reading any file content, so a whole drive takes seconds. Ticking nothing moves nothing."
 			/>
 		{/if}
 	{:else if scan.groups.length === 0}
 		<EmptyState title="No duplicates found" body={`Nothing repeats. ${scanSentence(scan)}`} />
 	{:else}
 		<DupesGroups
-			{groups}
+			groups={visibleGroups}
 			{selection}
 			ontoggle={(key) => (screen.selection = toggle(selection, key))}
 			onselectgroup={(keys) => (screen.selection = selectKeys(selection, keys))}
 			oncleargroup={(keys) => (screen.selection = clearKeys(selection, keys))}
+			onreveal={(path) => void revealPath(path)}
 		/>
+		{#if hiddenGroups > 0}
+			<!-- The count is the honesty: "50 groups" would hide that there are
+			     5 000 more, and the biggest are already first. -->
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-caption text-muted-foreground">
+				<span data-numeric>
+					Showing {visibleGroups.length} of {plural(groups.length, 'group')}, biggest first.
+				</span>
+				<Button class={CONTROL} size="sm" variant="outline" onclick={showMoreGroups}>
+					Show {Math.min(GROUPS_PAGE, hiddenGroups)} more
+				</Button>
+			</div>
+		{/if}
 	{/if}
 
 	{#if caveats.length > 0 || unparsedGroups.length > 0}
@@ -761,7 +1147,7 @@
 
 			{#if caveats.length > 0}
 				<ul class="divide-y divide-border rounded-surface border border-border">
-					{#each caveats as entry (`${entry.note}:${entry.path}`)}
+					{#each caveats.slice(0, 50) as entry (`${entry.note}:${entry.path}`)}
 						<li class="flex items-center gap-3 px-3 py-2">
 							<span
 								class="min-w-0 font-mono text-label break-all text-foreground"
@@ -773,6 +1159,11 @@
 						</li>
 					{/each}
 				</ul>
+				{#if caveats.length > 50}
+					<p class="text-caption text-muted-foreground" data-numeric>
+						Listing 50 of {plural(caveats.length, 'flagged file')}.
+					</p>
+				{/if}
 			{/if}
 
 			{#if unparsedGroups.length > 0}

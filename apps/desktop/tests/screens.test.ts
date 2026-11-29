@@ -178,8 +178,32 @@ describe('reports are invalidated, not silently kept', () => {
   test('setting the scope it already has is a no-op', () => {
     const s = freshScreens();
     routeFrame(dupesFrame, s);
-    s.dupes.setScope('configured');
+    s.dupes.setScope('folders');
     expect(s.dupes.scan).not.toBeNull();
+  });
+
+  test('changing what a scan compares throws the report away', () => {
+    const s = freshScreens();
+    routeFrame(dupesFrame, s);
+    s.dupes.setMode('name');
+    expect(s.dupes.mode).toBe('name');
+    expect(s.dupes.scan).toBeNull();
+    expect(s.dupes.selection.size).toBe(0);
+  });
+
+  test('a cancelled scan ends the wait but does NOT repaint a report as empty', () => {
+    const s = freshScreens();
+    routeFrame(dupesFrame, s);
+    s.dupes.scanning = true;
+    // A terminal frame carries zeros. Painting them over the report would read
+    // as "no duplicates found" when the truth is "the scan was stopped".
+    routeFrame(
+      { ...dupesFrame, phase: 'cancelled', groups: [], reclaimableBytes: 0 },
+      s
+    );
+    expect(s.dupes.scanning).toBe(false);
+    expect(s.dupes.scan?.groups.length).toBe(dupesFrame.groups.length);
+    expect(s.dupes.failure?.what).toContain('stopped');
   });
 });
 

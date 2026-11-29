@@ -30,6 +30,12 @@ export const PREF_KEYS = {
 	planFilters: 'portage-plan-filters',
 	/** `'configured' | 'drive'` — what a duplicate scan covers. */
 	dupesScope: 'portage-dupes-scope',
+	/** Which folders a duplicate scan was pointed at, when not the whole drive. */
+	dupesFolders: 'portage-dupes-folders',
+	/** `'identical' | 'name' | 'name-and-size'` — what a scan compares. */
+	dupesMode: 'portage-dupes-mode',
+	/** `'exact' | 'high' | 'medium' | 'loose'` — the name similarity bar. */
+	dupesLevel: 'portage-dupes-level',
 	/** `boolean` — whether Purge re-reads both ends. */
 	purgeVerify: 'portage-purge-verify',
 	/** `'all' | 'problems'` — the Doctor's filter. */
@@ -92,6 +98,13 @@ export function writePref(store: PrefStore | null, key: string, value: unknown):
 
 export function asBoolean(value: unknown): boolean | null {
 	return typeof value === 'boolean' ? value : null;
+}
+
+/** An array of non-empty strings, or `null`. Used for the chosen folders. */
+export function asStringArray(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	if (!value.every((item) => typeof item === 'string' && item.length > 0)) return null;
+	return value as string[];
 }
 
 export function asOneOf<T extends string>(allowed: readonly T[]) {

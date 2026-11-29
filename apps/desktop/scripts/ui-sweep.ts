@@ -325,6 +325,41 @@ const steps: Step[] = [
       await goto(page, `http://127.0.0.1:${PORT}/plan?mock=dupes`);
       await waitFor(page, `${bodyText()}.includes('Plan')`, 'the Plan title');
     }
+  },
+  {
+    name: 'duplicates: scan stays disabled until a folder is chosen, and a byte scan warns',
+    async run(page) {
+      await goto(page, `http://127.0.0.1:${PORT}/duplicates?mock=dupes`);
+      await waitFor(page, `${bodyText()}.includes('Compare')`, 'the compare block');
+      // The gate the whole change exists for: nothing chosen, nothing pressable.
+      const scanDisabled = `[...document.querySelectorAll('button')].some((b) => /Scan (for duplicates|again)/.test(b.textContent || '') && b.disabled)`;
+      if (!(await evaluate(page, scanDisabled))) {
+        throw new Error('the scan button is enabled with no folder chosen');
+      }
+      // A name scan must say, in words, that it reads no file content.
+      if (!(await evaluate(page, `${bodyText()}.includes('reads no file content')`))) {
+        throw new Error('the compare block does not say a name scan reads no bytes');
+      }
+      // Choosing the hashing mode must warn about the cost instead.
+      await clickText(page, 'button', 'Bytes');
+      await waitFor(page, `${bodyText()}.includes('Reads every byte')`, 'the byte-scan warning');
+    }
+  },
+  {
+    name: 'duplicates: a moved file can be put back',
+    async run(page) {
+      await goto(page, `http://127.0.0.1:${PORT}/duplicates?mock=dupes`);
+      await waitFor(page, `${bodyText()}.includes('Put back')`, 'the undo panel');
+      const restoreCount = `[...document.querySelectorAll('button')].filter((b) => (b.textContent || '').trim() === 'Restore').length`;
+      const before = Number(await evaluate(page, restoreCount));
+      if (before < 1) throw new Error('the undo panel has no Restore button');
+      await evaluate(
+        page,
+        `(() => { const b = [...document.querySelectorAll('button')].find((x) => (x.textContent || '').trim() === 'Restore'); if (!b) return 'none'; b.click(); return 'clicked'; })()`
+      );
+      // The restored file is no longer in the trash, so its row must leave.
+      await waitFor(page, `${restoreCount} === ${before - 1}`, 'the restored row to leave the list');
+    }
   }
 ];
 
