@@ -1,14 +1,8 @@
 /**
- * `portage serve`, asserted on rather than described.
- *
- * The tests that matter most are the refusals. A tool whose whole job is
- * deleting files safely is not trustworthy because a happy path worked; it is
- * trustworthy once a FORGED key, a STALE scan id and a WRONG confirm have each
- * been shown to move nothing. Those are the first tests in this file, and every
- * one of them asserts against a real file on a real temporary drive.
- *
- * Every frame any test emits is pushed through `parseFrame`, so a test fails if
- * the engine ever writes something its own protocol does not describe.
+ * `portage serve`, asserted on. The tests that matter most are the refusals: a FORGED key,
+ * a STALE scan id and a WRONG confirm must each move nothing. Every frame any test emits
+ * goes through `parseFrame`, so a test fails if the engine writes what its own protocol
+ * does not describe.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
@@ -129,10 +123,8 @@ function resolvedFor(
 }
 
 /**
- * The device table `pull.start` needs in order to be allowed to start.
- *
- * Keyed the way the engine keys it — by `device.id`, not by serial — because a
- * mismatched key reads as "no folders configured" and would test the refusal
+ * The device table `pull.start` needs in order to start. Keyed by `device.id`, not by
+ * serial: a mismatched key reads as "no folders configured" and would test the refusal
  * instead of the transfer.
  */
 function configuredDevice(): Record<string, DeviceConfig> {
@@ -501,15 +493,9 @@ describe("a device with no source folders", () => {
       expect(answer.ok).toBe(true);
       expect(answer.data).toMatchObject({ fileCount: 0 });
 
-      // The warning lives in the FRAME, which is what the plan screen renders;
-      // the answer only counts it.
-      //
-      // Asserted by CONTENT, not by count. `buildPlan` also adds a warning when
-      // it cannot vouch for the destination's free space, and whether it can
-      // depends on the machine running the test (a container without
-      // `util-linux`, a nearly full temp filesystem). Pinning the count made
-      // this test pass here and fail on CI, which is a test bug, not a product
-      // one — and the message names the siblings so the next failure says why.
+      // The warning lives in the FRAME, which is what the plan screen renders.
+      // Asserted by CONTENT, not count: `buildPlan` also warns when it cannot vouch for
+      // free space, so a pinned count passed here and failed on CI.
       const plan = one(frames, "plan").plan;
       const rootsWarnings = plan.warnings.filter((warning) =>
         warning.includes("no source folders are configured"),
@@ -1470,13 +1456,9 @@ afterEach(() => {
 
 describe("the serve process", () => {
   /**
-   * `bye` has to mean the process ENDS.
-   *
-   * `shutdown` stops the loop without waiting for EOF, and a caller usually
-   * leaves stdin open. The loop returned 0 while its stdin reader was still
-   * locked, so the runtime kept the event loop alive and a `bye`d engine sat
-   * there forever — a clean exit that never happened. The shell kills the child
-   * on its way out, which is exactly why this stayed invisible.
+   * `bye` must mean the process ENDS: `shutdown` stops the loop without waiting for EOF,
+   * and a caller usually leaves stdin open, so a `bye`d engine whose stdin reader stays
+   * locked keeps the event loop alive forever.
    */
   test("exits 0 after shutdown with stdin still open", async () => {
     const home = await mkdtemp(join(tmpdir(), "portage-serve-exit-"));
@@ -1520,15 +1502,9 @@ describe("the serve process", () => {
 
 describe("a folder marker is never copied", () => {
   /**
-   * `scan` classifies a file from its name and size. `.nomedia` is a 0-byte
-   * marker on Android that means "do not index this folder"; it is not media,
-   * and copying it to the archive is pure noise.
-   *
-   * `src/scan/classify()` has a branch for it, but the branch tests
-   * `extname(path) === ".nomedia"` — and `extname(".nomedia")` is `""`, because
-   * a leading dot marks a hidden file rather than an extension. The branch is
-   * unreachable. `src/scan` is frozen by the acceptance gate, so `dispatch.ts`
-   * re-labels markers before a plan can see them, and this test holds that.
+   * `.nomedia` is a 0-byte Android marker meaning "do not index this folder", so copying it
+   * is noise. `classify()`'s branch tests `extname(".nomedia")`, which is `""` — unreachable,
+   * and `src/scan` is frozen, so `dispatch.ts` re-labels markers instead.
    */
   async function planWith(files: DeviceFile[]) {
     const drive = await makeTempDrive("portage-serve-markers-");

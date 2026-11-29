@@ -1,10 +1,7 @@
 /**
- * What the plan thinks is already on the drive.
- *
- * The journal is a convenience, not the source of truth. A drive that was
- * filled by another machine, or one whose `.portage/portage.db` was lost, still
- * has the files on it. Planning 46 GB of work that is already done is the exact
- * mistake `plan` exists to prevent, so the destination itself is checked.
+ * What the plan thinks is already on the drive. The journal is a convenience, not the
+ * source of truth: a drive filled by another machine, or one whose `.portage/portage.db`
+ * was lost, still has the files, so the destination itself is checked.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";

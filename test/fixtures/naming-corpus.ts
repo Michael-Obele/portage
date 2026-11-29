@@ -1,17 +1,8 @@
 /**
- * Real filenames from the archive this engine was built for.
- *
- * Captured from `/media/node/2TB` on 2026-11-16 — 7 567 video files — while the
- * old parser resolved only 785 of them (10 %). Every name here is one the old
- * implementation could not place, except where the note says otherwise.
- *
- * This is a fixture, not a wish list: the point of keeping the actual strings is
- * that a future simplification of the cascade has to keep reading the shapes a
- * real archive really contains, including the ugly ones a person would never
- * invent in a test (`[ΛV] Ep-04 S2`, `⌯ Sub`, `@Anime_Ryxu`, `01.Kiss X Sis`).
- *
- * `folder` is the containing folder, because on this archive the folder is
- * frequently the only place the show and the season are stated.
+ * Real filenames from the owner's archive, including the ugly shapes a person would never
+ * invent. A fixture, not a wish list: a future simplification of the cascade must keep
+ * reading them. `folder` is the containing folder — often the only place the show and
+ * season are stated.
  */
 export interface CorpusCase {
   name: string;

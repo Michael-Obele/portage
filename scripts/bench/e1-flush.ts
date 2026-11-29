@@ -1,8 +1,6 @@
 /**
- * E1: does a flush on the archive drive move its flush-requests-completed counter,
- * and how long does a healthy flush take? Each timed run writes a 300 MB file and
- * deletes it. The script deletes only paths it created (R4.12).
- *
+ * E1: does a flush move the archive drive's flush-completed counter, and how long is a
+ * healthy flush? Each run writes and deletes a 300 MB file, and only its own paths.
  * Usage: bun scripts/bench/e1-flush.ts <archive-root>
  */
 import { readFileSync } from "node:fs";

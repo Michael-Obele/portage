@@ -1,15 +1,6 @@
 /**
- * Every number the UI shows, rendered once.
- *
- * Two rules from `design.md` are load-bearing:
- *
- *  1. **Numbers carry units and are never rounded to a lie** — `8.1 GB`,
- *     `36.4 MB/s`, `3 min 42 s`, `ETA —`.
- *  2. **Tabular-safe: nothing pads a number inside the string.** A byte count
- *     that reflows while it counts is the cheapest tell that nobody looked, so
- *     alignment is CSS (`font-variant-numeric: tabular-nums`), never spaces.
- *
- * Pure, no imports: this is the module the formatter tests own.
+ * Every number the UI shows, rendered once: units always, never rounded to a
+ * lie, never padded with spaces (alignment is CSS). Pure, no imports.
  */
 
 /** The em dash. One glyph for "there is no honest number yet". */

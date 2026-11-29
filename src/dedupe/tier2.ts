@@ -1,33 +1,8 @@
 /**
  * Tier 2 — same episode, different release.
- *
- * docs/dedupe.md §4 and §5. The short version of §5 is the whole point of this
- * file: on real data Tier 2 is a CANDIDATE GENERATOR, not an answer, because
- * release-group abbreviations cannot be resolved to a title by any parser. So
- * everything here refuses to guess, and says what it could not do.
- *
- * WHAT CHANGED, AND WHY (measured on the real archive)
- *
- * This file used to hand every name to `parse-torrent-title` and take what came
- * back. On `/media/node/2TB` — 7 567 video files — that placed **785 of them,
- * 10 %**. The parser's season/episode handler does not accept a separator before
- * the `E` (`S01-E02` is invisible to it), and its title rule ignores a match at
- * index 0, so `EP 03 - Danmachi S3` kept `EP 03` as the title. Reading a real
- * archive is what makes those two lines visible; no fixture would have.
- *
- * So parsing now lives in `naming.ts` as an ordered cascade, and this file does
- * the one thing that cannot be done per-file: decide whether two DIFFERENT
- * names are the same episode. That is the loose part, and it is deliberately
- * narrow:
- *
- *  - the season and episode must be equal, exactly, as numbers;
- *  - the titles are compared with `titlesMatch`, which refuses when a number
- *    differs and refuses when a region marker differs;
- *  - every member of a group must match every other member (a CLIQUE). dupeGuru
- *    discards a non-clique match rather than emitting overlapping groups, and it
- *    is right: a group is only safe if the pairwise claim holds for all of it;
- *  - a `Dual` copy and a `Sub` copy are never grouped against each other, because
- *    owning both is a choice a person makes.
+ * Tier 2 is a CANDIDATE GENERATOR, not an answer: release abbreviations cannot
+ * be resolved to a title, so this refuses to guess. Parsing lives in `naming.ts`;
+ * this file decides whether two names are one episode, as a strict clique.
  */
 import { basename } from "#lib/util/paths.ts";
 
@@ -137,33 +112,10 @@ interface Parsed {
 }
 
 /**
- * Whether two parsed files may sit in the same group.
- *
- * Exported for tests: this is the whole "loose" claim, and it has to be
- * reviewable on its own.
- *
- * Three guards sit ABOVE `titlesMatch`, and each closes a false positive a real
- * archive produced:
- *
- *  1. **A different explicit flavour is a different file.** `[Dual]` and `[Sub]`
- *     copies are both worth owning.
- *  2. **The season must come from the same place.** `Show - 13` inside
- *     `Show S2/` is ambiguous — absolute 13, or the thirteenth of season 2? — and
- *     pairing it with `Show.S02E13` picks an answer. When one side inferred the
- *     season from a folder and the other was told it by the filename, the group
- *     is refused.
- *  3. **Two borrowed titles are two guesses.** A filename with no show name of
- *     its own borrows the folder's, and a folder is only as specific as its
- *     name: `Kids/` and `Completed/` are shelves, so two different shows' tag-
- *     only files inside one would otherwise become one group. The same rule
- *     costs a genuine group (two encodes of one `EP.1` in a show folder) and
- *     that is the correct trade — a missed group is a report, a wrong group is
- *     a deletion.
- *
- * A folder-token "second chance" used to live here and was removed: it let
- * `The Office` group with `The Office UK`, and `Fate` with `Fate Zero`, by
- * matching a single shared word while skipping the number and region guards
- * entirely.
+ * Whether two parsed files may sit in the same group. Exported for tests: this
+ * is the whole "loose" claim. Three guards sit above `titlesMatch` (variant,
+ * one-sided inferred season, two borrowed titles); the trade is deliberate —
+ * a missed group is a report, a wrong group is a deletion.
  */
 export function sameShow(a: NameKey, b: NameKey): boolean {
   if (!variantsCompatible(a.variant, b.variant)) return false;
@@ -227,9 +179,8 @@ export async function findSameEpisode(
     if (bucket.length < 2) continue;
 
     // Greedy cliques, not connected components: a member joins only when it
-    // matches EVERY member already in the group. Transitive closure would let
-    // A–B and B–C imply A–C, and a group that is not a clique is a group that
-    // can delete something it never compared.
+    // matches every member already in the group, so nothing is compared
+    // transitively and deleted without a direct comparison.
     const used = new Set<number>();
     for (let i = 0; i < bucket.length; i += 1) {
       if (used.has(i)) continue;
@@ -260,15 +211,10 @@ export async function findSameEpisode(
       }));
 
       /**
-       * A fragment may never be the keeper — whatever its score says.
-       *
-       * This is the §6 rule 11 invariant, and it has to live HERE rather than
-       * only in the cross-scan truncation sweep: that sweep compares each file
-       * with its show siblings, so a fragment that is the only member of its
-       * quality class is never compared with anything, escapes the flag, and
-       * would otherwise win the keeper vote on source rank. The group is the
-       * same episode, so size comparison inside it is meaningful: a member at a
-       * third of the largest is a partial file.
+       * A fragment may never be the keeper, whatever its score says — §6 rule 11.
+       * It must live here as well as in the cross-scan sweep: a fragment that is
+       * the only member of its quality class escapes that sweep, and inside a
+       * group of one episode a third of the largest is a partial file.
        */
       const largest = Math.max(...members.map((member) => member.size));
       const viable =
@@ -296,10 +242,8 @@ export async function findSameEpisode(
     }
   }
 
-  // A parsed file that ended up in no group is not a failure — it is a file
-  // with no sibling. Only a file that could not be READ as an episode is
-  // reported, and that distinction is the difference between six thousand
-  // noise lines and a list a person can act on.
+  // A parsed file in no group is not a failure, just a file with no sibling.
+  // Only a file that could not be read as an episode is reported.
   return { groups, unparsed };
 }
 

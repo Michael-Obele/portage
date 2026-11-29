@@ -1,11 +1,7 @@
 /**
- * Planning: the read-only answer to "what would `pull` actually do?"
- *
- * `plan` exists because the most expensive mistake in this workflow is copying
- * 6.8 GB you already have. On the first real job the phone's Higehiro S1 had
- * **17 of 23 episodes already on the drive** — the correct job was 6 files, not
- * 23. A plan that shows the byte total and the reason each file is in or out
- * turns that from a surprise into a fact.
+ * Planning: the read-only answer to "what would `pull` actually do?" A file
+ * already on the drive must be skipped, so the plan reports the byte total plus
+ * the reason each file is in or out.
  */
 
 import { join } from "node:path";
@@ -128,11 +124,8 @@ export async function snapshotDestinations(
 }
 
 /**
- * Build the plan.
- *
- * Every file gets a destination whether or not it will be transferred — the
- * whole value of `plan` is seeing the *full* picture, including what is being
- * skipped and why.
+ * Every file gets a destination whether or not it transfers: the value of
+ * `plan` is the full picture, skipped files and reasons included.
  */
 export function buildPlan(
   candidates: Candidate[],
@@ -207,18 +200,9 @@ export function buildPlan(
     const archiveHit = matchArchive(opts.journal, destNorm, candidate.size);
     if (archiveHit) warnings.push(archiveHit.note);
 
-    // The journal is not the drive. A file already sitting at the destination —
-    // copied by an older run, by hand, or from another machine — must not be
-    // copied again just because this journal has never heard of it. Size alone
-    // cannot prove the content, but it answers the only question that matters
-    // here: leave it alone.
-    //
-    // Two exceptions. A row recorded as `failed` is known-bad, so its size must
-    // not launder it into "already on the drive" — that file is retried. And a
-    // file of a *different* size that no run of ours claims is a collision:
-    // `adb pull` would delete it first, which is the one thing this tool never
-    // does to something it did not write.
-    // An entry the snapshot lacks counts as unread: no key can start a transfer.
+    // The journal is not the drive: a file already at the destination stays put,
+    // even if this journal never heard of it. A `failed` row is still retried,
+    // and a same-name file of a different size is a collision — never overwritten.
     const entry = opts.onDisk.get(destPath);
     if (entry === undefined || entry.kind === "unreadable") {
       files.push({
@@ -310,15 +294,10 @@ export function buildPlan(
 }
 
 /**
- * Compare a candidate against the archive.
- *
- * Size alone is never enough to call something a duplicate — two different
- * episodes from the same encode can share a size exactly. So:
- *
- *   - archive has the same normalised path and a stored hash → we can prove it
- *   - archive has the same normalised path but a different size → a *collision*,
- *     a re-download of the same name that is a different file. Never overwrite.
- *   - archive has the same size and no path match → a candidate only
+ * Compare a candidate against the archive. Size alone never proves a duplicate —
+ * two episodes from one encode can share a size exactly — so a same-path hit is
+ * a collision when the size differs (never overwritten), and a same-size hit
+ * with no path match is only a candidate.
  */
 function matchArchive(
   journal: Journal,

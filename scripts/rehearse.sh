@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-#
-# End-to-end rehearsal against the fake device.
-#
-# Proves the whole pipeline — scan → plan → pull → status → purge — without a
-# phone or a drive, including the failure paths that matter: a corrupt
-# destination, and a `--keep-source` run that leaves the phone copy alone.
+# End-to-end rehearsal against the fake device: scan → plan → pull → status → purge,
+# including a corrupt destination and a `--keep-source` run.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."

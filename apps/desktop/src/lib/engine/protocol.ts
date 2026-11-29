@@ -1,24 +1,14 @@
 /**
  * The wire protocol, MIRRORED BY HAND from `src/serve/protocol.ts` in the repo
- * root.
- *
- * Deliberately hand-written: the engine is a separate Bun binary the app spawns
- * at runtime, not an import, so there is no shared package to keep the two in
- * step. A frame field that changes in `src/serve/protocol.ts` changes here in
- * the same commit. Nothing in this file prints; stdout is the wire.
- *
- * Rule from `architecture.md` that is load-bearing here too: `v` is the
- * protocol version, and two different versions must not be papered over.
+ * root: the engine is a spawned binary, not an import, so nothing shares these
+ * types. `v` is the protocol version, and two versions are never papered over.
  */
 
 export const PROTOCOL_VERSION = 1;
 
 // --- engine objects the payloads carry ---------------------------------------
-//
-// These mirror `src/config/schema.ts`, `src/device/*.ts`, `src/index/journal.ts`,
-// `src/plan/plan.ts`, `src/scan/scan.ts`, `src/xfer/*.ts` and
-// `src/serve/view.svelte.ts`. They are the ENGINE'S shapes; the app copies them
-// so a payload can be typed without importing the engine's runtime.
+// The ENGINE'S shapes, copied from `src/config`, `src/device`, `src/index`,
+// `src/plan`, `src/scan`, `src/xfer` so a payload types without an import.
 
 export type DeleteSource = 'after-verify' | 'never' | 'prompt';
 export type VerifyMode = 'standard' | 'paranoid';
@@ -376,15 +366,9 @@ export type ArgsFor<T extends CommandType> = CommandArgs[T];
 
 /**
  * The keys each command's `answer.data` carries — the app's half of the wire
- * contract, and the ONLY place an answer's shape is written down.
- *
- * A command may answer with more than one shape (a refusal and an action), so
- * each entry is a list of key sets. `test/serve-contract.test.ts` runs the real
- * engine and fails when an answer's keys are not one of these, which is what
- * stops the app believing in a field the engine never sends. That is exactly
- * what broke a destination change: `config.get` answers with a key COUNT, and
- * the config itself travels in the `config` frame, so reading
- * `answer.sources.userPath` threw `undefined is not an object`.
+ * contract, and the ONLY place an answer's shape is written down. A command may
+ * answer with more than one shape. `test/serve-contract.test.ts` runs the real
+ * engine and fails when an answer's keys are not one of these.
  */
 export const ANSWER_KEYS = {
 	'volumes.list': [['count']],
@@ -573,11 +557,9 @@ export interface DupesFrame extends Head<'dupes'> {
 }
 
 /**
- * How a scan reached the filesystem.
- *
- * `via: 'glob'` is the built-in walker: correct, and measured 178 s against 4 s
- * for the Rust scanner over the same 2 TB tree. The screen says so rather than
- * letting a three-minute scan look like a bug.
+ * How a scan reached the filesystem. `via: 'glob'` is the built-in walker:
+ * correct, and far slower than the Rust scanner, so the screen says which ran
+ * rather than letting a three-minute scan look like a bug.
  */
 export interface WireScanIoSummary {
     via: 'scanner' | 'glob';
@@ -591,11 +573,9 @@ export interface WireScanIoSummary {
 }
 
 /**
- * What the drive's trash is holding.
- *
- * The missing half of `reclaimable`: moving a duplicate to
- * `<destRoot>/.portage/trash/` frees nothing on the same drive, so this frame is
- * the number that becomes real space when the trash is emptied.
+ * What the drive's trash is holding: the missing half of `reclaimable`. Moving a
+ * duplicate into `<destRoot>/.portage/trash/` frees nothing on the same drive,
+ * so this is the number that becomes real space when the trash is emptied.
  */
 export interface TrashFrame extends Head<'trash'> {
     trashId: string;

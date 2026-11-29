@@ -1,29 +1,8 @@
 /**
- * The transfer engine — where the safety rules actually live.
- *
- * Read this file before changing it. The rules below are not style
- * preferences; each one exists because the alternative was measured and it
- * lost data.
- *
- *  1. **Deleting is a separate step, never a side effect of copying.** The
- *     engine deletes only the exact files it watched transfer *and* verify in
- *     this run. If the process dies between copy and delete, the phone copy is
- *     still there. The failure mode is "still on the phone", never "gone from
- *     both".
- *
- *  2. **`verified` requires a positive signal.** Not "no error was reported" —
- *     the phone's own hash, compared against the local hash, equal. This is
- *     what closes the "corrupt destination that looks identical" hole.
- *
- *  3. **A skipped file is never a delete candidate.** If we did not move the
- *     bytes in this run, we have no proof about the destination's content, and
- *     deleting on the strength of a skip is silent data loss.
- *
- *  4. **Asymmetry is deliberate.** Deleting because we *just proved a fresh
- *     copy* is safe. Deleting because we *think we have seen it before* is not.
- *
- *  5. **Intent before action.** The `queued` row is written before a single
- *     byte moves, so a crash leaves a recoverable record, not an orphan file.
+ * The transfer engine — where the safety rules live. Deleting is a separate step,
+ * never a side effect of copying: only files copied *and* verified in this run
+ * are deleted, so a crash leaves the phone copy. `verified` needs a positive
+ * signal (phone hash equals local), and a skipped file is never a delete candidate.
  */
 
 import type { Adb, DeviceInfo } from "#lib/device/adb.ts";
@@ -113,12 +92,9 @@ export interface EngineSummary {
 }
 
 /**
- * Run one transfer pass over a plan.
- *
- * Files are processed by a fixed-size worker pool rather than `Promise.all`:
- * an unbounded pool on a 20-file season is 20 concurrent `adb pull`s, which
- * turns the USB link into a contention problem and makes the progress numbers
- * meaningless.
+ * Run one transfer pass over a plan. A fixed-size worker pool, not `Promise.all`:
+ * an unbounded pool turns the USB link into a contention problem and makes the
+ * progress numbers meaningless.
  */
 export async function runTransfer(
   plan: PlanResult,
@@ -416,10 +392,8 @@ async function processFile(
     }
   } else {
     // --- 4. kept on purpose --------------------------------------------------
-    // The row stays at `verified` — deliberately *not* `done` — because that
-    // is the state `portage purge` looks for. Marking it done would erase the
-    // evidence that there is still a phone copy to remove, which is exactly
-    // the thing the user asked to be able to do later.
+    // The row stays at `verified`, not `done`: that is the state `portage purge`
+    // looks for, and `done` would erase the evidence of a phone copy to remove.
     summary.kept++;
   }
 
@@ -427,11 +401,8 @@ async function processFile(
 }
 
 /**
- * Prove the drive copy is the phone copy.
- *
- * The phone hashes its own file (`sha256sum` is in Android's toybox — measured
- * at 1372 ms for a 400 MB episode), we hash ours, and the two must be equal.
- * Exit code 0 from a copy is never sufficient on its own.
+ * Prove the drive copy is the phone copy: both sides hash, and the digests must
+ * be equal. Exit code 0 from a copy is never sufficient on its own.
  */
 async function verifyFile(
   file: PlannedFile,

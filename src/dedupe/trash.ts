@@ -1,9 +1,7 @@
 /**
  * The trash: inventory, and the app's only permanent delete.
- *
  * Moving a duplicate frees nothing on the same drive, so "reclaimable" needs this
- * second step. `emptyTrash` deletes only inside `<destRoot>/.portage/trash`,
- * never follows a symlink, and reports what it could not remove.
+ * step. `emptyTrash` deletes only inside `<destRoot>/.portage/trash`, no symlinks.
  */
 /// <reference types="bun" />
 import { lstat, rm } from "node:fs/promises";
@@ -35,12 +33,9 @@ export interface TrashStatus {
   looseFiles: number;
   looseBytes: number;
   /**
-   * Their absolute paths.
-   *
-   * The counts alone used to be all there was, and they were folded into
-   * `totalBytes` — so the panel promised bytes that `trash.empty` could not
-   * reach: it only ever deleted DAY FOLDERS, and a loose file stayed forever
-   * while the button kept saying it would free them.
+   * Their absolute paths. The counts alone promised bytes `trash.empty` could
+   * not reach, because it deletes day folders only, so the paths are carried for
+   * the button that offers to free them.
    */
   loose: string[];
   totalFiles: number;
@@ -71,11 +66,8 @@ export function emptyTrashStatus(root: string): TrashStatus {
 }
 
 /**
- * Inventory the trash.
- *
- * Read-only, and cheap: the walker is the same one that walks the archive, so a
- * trash holding a thousand moved episodes costs milliseconds even when their
- * paths are deep.
+ * Inventory the trash. Read-only, and cheap: the walker is the same one that
+ * walks the archive, so a deep trash holding a thousand episodes is milliseconds.
  */
 export async function readTrash(destRoot: string, io: ScanIo): Promise<TrashStatus> {
   const root = trashRootFor(destRoot);
@@ -145,14 +137,9 @@ const NO_HELPER =
   "the Helper delete is not built: its gated task is optional and not enabled";
 
 /**
- * Permanently delete trash contents.
- *
- * @param targets absolute paths the CALLER already validated. Every one is
- *                re-validated here against the trash root, because a path that
- *                reaches this function has been through an IPC boundary and
- *                "the caller checked" is not a safety argument.
- * @param walk    used to count what is about to be freed, so `bytesFreed` is a
- *                measurement rather than an estimate.
+ * Permanently delete trash contents. Every target is re-validated here against
+ * the trash root — a path that crossed an IPC boundary is not trusted — and the
+ * walk counts what is about to be freed so `bytesFreed` is a measurement.
  */
 export async function emptyTrash(
   destRoot: string,

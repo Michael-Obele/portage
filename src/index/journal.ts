@@ -1,19 +1,7 @@
 /**
- * The journal — SQLite on the drive, via `bun:sqlite`.
- *
- * `<drive>/.portage/portage.db` with `journal_mode=WAL`,
- * `synchronous=NORMAL`, `foreign_keys=ON`. WAL on the drive's NTFS-via-FUSE
- * mount was probed on the real hardware first: `journal_mode=wal` was accepted,
- * 500 inserts in one transaction read back correctly, and the `-wal`/`-shm`
- * sidecars were created and cleaned up normally.
- *
- * Alongside it: an append-only `events.jsonl`. A database is for querying; a
- * text log is for reading at 1 a.m. when something went wrong.
- *
- * The journal lives on the drive on purpose. The drive is the thing being
- * curated and it moves between machines — "what is on here and where did it
- * come from" belongs with it, so plugging the drive into any machine with
- * portage installed tells you the whole story.
+ * The journal — SQLite on the drive (`<drive>/.portage/portage.db`, WAL) plus an
+ * append-only `events.jsonl`. It lives on the drive on purpose: the drive moves
+ * between machines, so "what is here and where it came from" travels with it.
  */
 
 import { Database } from "bun:sqlite";
@@ -24,11 +12,9 @@ import { DB_FILENAME, EVENTS_FILENAME, STATE_DIR } from "#lib/config/schema.ts";
 import type { Logger } from "#lib/util/log.ts";
 
 /**
- * The per-file state machine, in the order states can occur.
- *
- * `failed` is a first-class state with a reason — never a silent skip. A tool
- * whose job is not deleting your files has to be able to say "these three did
- * not move, here is why" without you having to go looking.
+ * The per-file state machine, in the order states can occur. `failed` is a
+ * first-class state carrying a reason — never a silent skip, so the tool can
+ * always say which files did not move and why.
  */
 export const TRANSFER_STATES = [
   "eligible",
@@ -351,11 +337,9 @@ export class Journal {
   // --- transfers -------------------------------------------------------------
 
   /**
-   * Insert a transfer row, or return the existing one.
-   *
-   * The `UNIQUE(device_id, src_path, size, mtime)` constraint is what makes a
-   * re-run a no-op instead of a re-copy. A changed size or mtime is a different
-   * file and correctly gets its own row.
+   * Insert a transfer row, or return the existing one. `UNIQUE(device_id,
+   * src_path, size, mtime)` makes a re-run a no-op; a changed size or mtime is a
+   * different file and gets its own row.
    */
   upsertTransfer(input: {
     runId: number | null;
@@ -525,11 +509,9 @@ export class Journal {
   // --- archive ---------------------------------------------------------------
 
   /**
-   * Record a file that is on the drive.
-   *
-   * `path_norm` is UNIQUE because the drive is NTFS and case-insensitive —
-   * without it the archive could hold two rows for one real file, and the
-   * duplicate report would then report a file as its own duplicate.
+   * Record a file that is on the drive. `path_norm` is UNIQUE because the drive
+   * is NTFS and case-insensitive: without it one real file gets two rows and the
+   * duplicate report calls a file its own duplicate.
    */
   upsertArchive(input: {
     path: string;

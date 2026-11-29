@@ -1,11 +1,7 @@
 <script lang="ts">
 	/**
-	 * The shell: everything a screen is drawn inside.
-	 *
-	 * It owns the window furniture (the drag strip, the rail, the titlebar), the
-	 * one live region, the keyboard map, and the connection to the engine. It
-	 * owns no screen's data. A screen imports what it needs from
-	 * `#lib/components/app` and renders into `children`.
+	 * The shell: window furniture, the one live region, the keyboard map, and the
+	 * engine connection. It owns no screen's data; screens render into `children`.
 	 */
 	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
@@ -117,12 +113,9 @@
 	});
 
 	/**
-	 * A report outlives a tab switch, but not the engine that issued it.
-	 *
-	 * A `scanId`/`planId` is only valid in the process that issued it, so after a
-	 * restart the old numbers look usable and every action on them is refused.
-	 * Clearing on `stopped` turns that into an honest empty screen. Preferences
-	 * (filters, scope, the purge toggle) are inputs, not facts, and survive.
+	 * A `scanId`/`planId` is only valid in the process that issued it, so a restart
+	 * leaves old numbers that look usable and refuse every action. Clear them so
+	 * the empty screen is honest; preferences survive.
 	 */
 	$effect(() => {
 		// `restarting` as well as `stopped`: a restart replaces the child process
@@ -210,14 +203,9 @@
 	Skip to content
 </a>
 
-<!-- `h-full`, not `h-dvh`. `dvh` is a DYNAMIC unit: it is resolved from the
-     last viewport-resize calculation WebKit ran. When the window is resized
-     (especially maximised) that recalculation can lag or not arrive, and the
-     shell then keeps the old height — the app rendered at 1060x510 inside a
-     1132x752 window, with the rest unpainted and the rail clipped to one row.
-     `height: 100%` walks the definite chain (`html` and `body` are both
-     `height: 100%` in layout.css), so it is correct the moment WebKit lays the
-     document out again. -->
+<!-- `h-full`, not `h-dvh`: `dvh` depends on a WebKit resize recalculation that
+     can lag, leaving the shell at the old height. `height: 100%` walks the
+     definite chain (`html` and `body` are both `height: 100%` in layout.css). -->
 <div class="flex h-full flex-col overflow-hidden bg-background text-foreground">
 	<!-- The drag strip. Controls inside it opt out through the `[data-drag-region]`
 	     rule in layout.css, so no control is ever swallowed by the window drag. -->
@@ -269,13 +257,10 @@
 			aria-label="Screens"
 			class="flex w-[var(--rail-w)] shrink-0 flex-col border-r border-border bg-sidebar"
 		>
-			<!-- Full-bleed rows, not rounded pills with a left accent bar.
-				     The bar was the tell: in dark mode `--primary` is near-white, so it
-				     drew a bright stripe inside a rounded box, which is the shape every
-				     generated dashboard ships. These rows use the same selection language
-				     as the tables below: filled surface plus full-strength text, and a
-				     change of weight. No hue, because this app's hues mean transfer
-				     state and nothing else. -->
+			<!-- Full-bleed rows, not rounded pills with a left accent bar: the bar drew
+				     a bright stripe in dark mode. Selection uses the tables' language —
+				     filled surface, full-strength text, one weight step. No hue: this
+				     app's hues mean transfer state only. -->
 			<ul class="flex min-h-0 flex-col overflow-y-auto py-1.5">
 				{#each NAV as item (item.href)}
 					{@const active = isActive(item.href)}

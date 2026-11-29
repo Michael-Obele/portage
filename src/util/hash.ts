@@ -1,14 +1,7 @@
 /**
- * Hashing, with `Bun.CryptoHasher`.
- *
- * `Bun.CryptoHasher` is the first-party hasher: it hashes incrementally into
- * native memory, so a 400 MB episode never materialises as a JS string or
- * Buffer. That matters here because the verification gate hashes every file
- * twice (once from the phone, once from the drive) before it will delete
- * anything.
- *
- * The phone side uses `adb shell sha256sum`; this is the local half of the
- * comparison. Both must produce the same hex digest — that is the entire proof.
+ * Hashing, with `Bun.CryptoHasher` — it streams into native memory, so a large
+ * episode is never fully resident. The phone side uses `adb shell sha256sum`;
+ * both must produce the same hex digest, which is the entire proof.
  */
 
 /** sha1 of a short string — used for the device id (`sha1(ro.serialno)`). */
@@ -43,19 +36,10 @@ export async function sha256File(path: string): Promise<string | null> {
 }
 
 /**
- * Sample hash: first, middle and last 64 KiB of a file.
- *
- * ⚠ It can REJECT a non-duplicate. It can NOT confirm one.
- *
- * The obvious reading — "identical files produce identical samples, so sampling
- * cannot create a false positive" — is wrong, and measurably so. Two 1 MiB files
- * differing in exactly ONE byte at offset 128 KiB, outside all three windows,
- * produce an EQUAL sample hash here and an UNEQUAL sha256. A caller that treats
- * sample equality as identity will eventually delete a good copy.
- *
- * So this is safe as a cheap first pass over a 2 TB archive — a few GB of reads
- * instead of 2 TB — precisely because it is only ever used to narrow the field
- * before a FULL hash confirms. Callers that skip the full hash are the bug.
+ * Sample hash of the first, middle and last 64 KiB. It can REJECT a non-duplicate
+ * but cannot CONFIRM one: two files differing only outside the sampled windows
+ * hash equal here yet differ under sha256. Safe only as a cheap first pass before
+ * a full hash confirms; treating sample equality as identity deletes good copies.
  */
 export async function sampleHash(
   path: string,

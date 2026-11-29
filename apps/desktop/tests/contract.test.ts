@@ -1,17 +1,7 @@
 /**
- * The fixture is a stand-in for the ENGINE, so its answers have to be the
- * engine's answers — never the payload frames.
- *
- * This is the file that would have caught the bug that opened it. `config.get`
- * used to answer `{ config, origins, sources }` here, because the fixture copied
- * the `config` FRAME into the answer, while the real engine answers `{ keys }`
- * and sends the config in that frame. So the app looked perfect in fixture mode
- * and threw `undefined is not an object (evaluating 'sources.userPath')` the
- * first time a real destination was chosen.
- *
- * Every command is sent, and its answer's keys are checked against the app's
- * declared contract (`ANSWER_KEYS`), which `test/serve-contract.test.ts` checks
- * against the engine itself.
+ * The fixture stands in for the ENGINE, so its answers must be the engine's
+ * answers — never the payload frames. Every answer's keys are checked against
+ * `ANSWER_KEYS`, which `test/serve-contract.test.ts` checks against the engine.
  */
 import { describe, expect, test } from "bun:test";
 

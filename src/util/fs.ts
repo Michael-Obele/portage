@@ -114,14 +114,9 @@ export interface FileStat {
 }
 
 /**
- * Stat a path, following symlinks, returning `null` instead of throwing.
- *
- * `node:fs` rather than `Bun.file().stat()`, and the reason is a real bug this
- * replaced: `Bun.file(path).exists()` answers false for a DIRECTORY, so gating
- * on it made `isDirectory()` false for every directory on the machine — doctor
- * reported a present destination as "does not exist", and a trash that was full
- * of files as "no trash". One API answers for files, the other for paths, and
- * `isDir` has to come from the filesystem rather than from a constant.
+ * Stat a path, following symlinks, returning `null` instead of throwing. Uses
+ * `node:fs`, not `Bun.file().stat()`: `Bun.file(path).exists()` answers false
+ * for a DIRECTORY, which made `isDirectory()` false for every directory.
  */
 export async function statSafe(path: string): Promise<FileStat | null> {
   try {
@@ -155,11 +150,8 @@ export async function ensureStateDirs(
 /** Is `path` an existing directory? */
 export async function isDirectory(path: string): Promise<boolean> {
   const stat = await statSafe(path);
-  // "We could not read it" is not "it is a directory". The old fallback ran a
-  // SYNCHRONOUS `test -d`, and a synchronous child cannot be timed out: on a
-  // mount that wedged between the stat and the spawn it blocked the event loop
-  // for as long as the mount stayed sick — taking every command in the engine
-  // with it. A caller that needs to try harder can; this never lies and never
-  // blocks.
+  // "Could not read it" is not "it is a directory". A synchronous fallback cannot
+  // be timed out: on a wedged mount it blocks the event loop and takes the whole
+  // engine with it. This never lies and never blocks.
   return stat?.isDir ?? false;
 }

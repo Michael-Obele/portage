@@ -1,15 +1,9 @@
 <script lang="ts">
 	/**
-	 * The receipt.
-	 *
-	 * The headline is the engine's own `EngineSummary` — its files, its bytes,
-	 * its duration, its rate. Not the UI's clock: a summary that measured itself
-	 * would agree with no journal.
-	 *
-	 * The retry is honest about what it is. `portage retry` is not built (G7), so
-	 * there is nothing in this app to press that would retry anything. Instead
-	 * each failure carries the exact command line to run, with a copy button —
-	 * labelled as a copy, because that is what it does.
+	 * The receipt: the engine's own `EngineSummary` — its files, bytes, duration
+	 * and rate — never a UI clock.
+	 * `portage retry` is not built, so each failure carries the exact command line
+	 * with a copy button, labelled as a copy.
 	 */
 	import { plural } from '#lib/util/format.ts';
 	import { cn } from '#lib/utils.ts';

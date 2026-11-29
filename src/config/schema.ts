@@ -1,19 +1,7 @@
 /**
- * The configuration schema.
- *
- * Two files matter:
- *   <drive>/.portage/config.toml — travels with the drive. Plug it into any
- *     machine with portage installed and the rules come with it. This is the
- *     one that decides *where things go*.
- *   ~/.config/portage/config.toml — machine-level defaults (adb path, ssh key,
- *     port range, TUI theme).
- *
- * Precedence, highest first: CLI flags → env (PORTAGE_*) → drive → user → defaults.
- *
- * Why valibot rather than zod: it is ~2 kB, validates a **plain object** in
- * place, and its `v.optional(schema, default)` gives each field its default at
- * the schema itself — so there is exactly one source of truth for the shape and
- * `portage config get` returns what `portage config set` wrote.
+ * Config schema. `FIELD_SCHEMAS` is the single source of truth: `config set`
+ * validates against it and `config get` returns what `set` wrote, because every
+ * field carries its default inside the schema itself.
  */
 
 import * as v from "valibot";
@@ -139,9 +127,7 @@ export const ALWAYS_EXCLUDED_DIRS = [
   ".Trash-1000",
   "$RECYCLE.BIN",
   "System Volume Information",
-  // Portage's own state, and its trash. The scan glob already skips dot
-  // entries, so this is belt-and-braces — but the intent should not depend on a
-  // glob flag, and the phone scan walks the same list. A dedupe run must never
-  // offer the files it moved to `.portage/trash/` as duplicates of themselves.
+  // Portage's own state and trash: a dedupe run must never offer the files it
+  // moved to `.portage/trash/` as duplicates of themselves.
   ".portage",
 ];

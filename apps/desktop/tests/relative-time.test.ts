@@ -1,13 +1,7 @@
 /**
- * Relative time — the thresholds, pinned.
- *
- * The value of using `Intl.RelativeTimeFormat` is that the WORDS are not ours.
- * The value of this file is that the UNIT CHOICE is: 59 minutes must not read as
- * "1 hour", 30 hours must read as "yesterday", and a timestamp a minute in the
- * future must not read as "ago".
- *
- * The locale is pinned to `en` so the assertions are about the thresholds rather
- * than about whatever locale CI happens to run in.
+ * The unit choice is ours even though `Intl.RelativeTimeFormat` supplies the
+ * words: 59 minutes must not read as "1 hour", 30 hours as "yesterday", and a
+ * timestamp a minute ahead must not read as "ago". The locale is pinned to `en`.
  */
 import { describe, expect, test } from 'bun:test';
 

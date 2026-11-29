@@ -1,21 +1,8 @@
 /**
- * The Rust scanner, held to the engine it replaced.
- *
- * Two things are being asserted, and they are different:
- *
- *  1. **Parity.** The scanner may be faster, but it must not see a different
- *     set of files or produce a different hash. A walker that misses a file
- *     makes a dedupe report quietly wrong, and a hash that differs makes two
- *     identical files look different (harmless) or two different files look
- *     identical (catastrophic). So both are compared against the JavaScript
- *     implementation on the same real tree.
- *  2. **The fallback.** A missing or broken binary must fall back to the
- *     built-in walker and SAY SO in the report, rather than failing the scan or
- *     silently costing three minutes.
- *
- * The parity tests need a built binary and skip without one, because CI builds
- * the engine without Rust. A skipped test here is visible; a silently different
- * walker is not.
+ * The Rust scanner, held to the engine it replaced. Parity: it may be faster but must not
+ * see a different set of files or produce a different hash, or a dedupe report is quietly
+ * wrong. Fallback: a missing or broken binary falls back to the built-in walker and SAYS
+ * SO. The parity tests skip without a built binary, since CI builds without Rust.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile, rm, symlink } from "node:fs/promises";

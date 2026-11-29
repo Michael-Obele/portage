@@ -2,15 +2,8 @@
 	/**
 	 * Doctor — what this machine can and cannot do, before a run finds out.
 	 *
-	 * The engine's `doctor` command prints advice with a copy-pasteable fix after
-	 * every ✗ or ⚠ line, because "consider a faster cable" is useless at 11pm
-	 * with a season waiting while `try the C-to-C cable on a USB 3 port` is a
-	 * next step. Each of those prose lines also arrives as a `log` frame, and the
-	 * verdicts arrive in one `doctor` frame carrying `{ok, checks[]}`.
-	 *
-	 * This screen is deliberately thin: it orders the checks so a failure cannot
-	 * hide under a wall of passes, and it puts a copy button on every fix. It
-	 * never re-judges a status and never invents a check.
+	 * Deliberately thin: it orders the engine's checks so a failure cannot hide
+	 * under a wall of passes, and it never re-judges a status or invents a check.
 	 */
 
 	import CopyButton from '#lib/components/app/copy-button.svelte';
@@ -47,10 +40,8 @@
 	import { cn } from '#lib/utils.ts';
 
 	/**
-	 * The report lives in a module store (see `lib/state/screens.svelte.ts`), so
-	 * a tab click no longer throws away a completed check — and a report that
-	 * arrives while another tab is open is still captured. Reads are aliases;
-	 * writes go through `screen.`.
+	 * In a module store (see `lib/state/screens.svelte.ts`) so a tab click cannot
+	 * throw away a finished check. Reads are aliases; writes go through `screen.`.
 	 */
 	const screen = screens.doctor;
 	/** The last report. Every row on the screen comes from this frame. */
@@ -64,11 +55,8 @@
 	const verdict = $derived(doctorVerdict(report));
 	const clockNow = createNow();
 	/**
-	 * `checked 2 minutes ago` — the report's own age.
-	 *
-	 * Doctor used to show no timestamp at all, so pressing Run again produced an
-	 * identical screen and looked like a dead button. The age makes a re-run
-	 * visible, and it ticks so it cannot go stale.
+	 * The report's own age: without it a re-run produced an identical screen and
+	 * looked like a dead button. It ticks, so it cannot go stale.
 	 */
 	const summary = $derived.by(() => {
 		const at = screen.checkedAt;
@@ -147,7 +135,6 @@
 			screen.running = false;
 		}
 	}
-
 </script>
 
 <PageHeader title="Doctor" summary={summary}>

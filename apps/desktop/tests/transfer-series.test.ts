@@ -1,11 +1,7 @@
 /**
- * The drift sentence above the throughput chart.
- *
- * This exists because the chart used to restate the hero's instant and average
- * rate — from the LAST SAMPLE, which is up to a second older than the live
- * figure. Two different averages for the same run, 150 px apart, is a
- * contradiction a reader cannot resolve. What the chart can say that the hero
- * cannot is whether the rate is going the wrong way.
+ * The drift sentence above the throughput chart. The chart may not restate the
+ * hero's averages — its last sample can be a second old — but it can say whether
+ * the rate is going the wrong way.
  */
 import { describe, expect, test } from 'bun:test';
 

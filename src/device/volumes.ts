@@ -1,9 +1,7 @@
 /**
- * Volume discovery — the read-only half of `portage drives`.
- *
- * `lsblk --json` is the source of truth because it reports `RM` (removable) and
- * `TRAN` (usb/nvme), which `findmnt` alone cannot. Everything here READS; the
- * only place a drive is written to is `src/config/setup.ts`.
+ * Volume discovery — the read-only half of `portage drives`. `lsblk --json` is
+ * the source of truth: it reports `RM` (removable) and `TRAN` (usb/nvme), which
+ * `findmnt` alone cannot.
  */
 
 import { join } from "node:path";
@@ -47,15 +45,10 @@ export interface Link {
 const UNPLUGGED: Link = { rm: false, tran: null };
 
 /**
- * One node, with the link it inherits when it does not carry one itself.
- *
- * **`lsblk` reports `RM` and `TRAN` on the DISK row only.** A partition of a USB
- * drive prints `RM="0"` and `TRAN=""` even though the drive it lives on is
- * removable and connected over USB — verified against lsblk 2.39 with a real
- * USB disk: `/dev/sda` says `TRAN="usb"`, `/dev/sda1` says `TRAN=""`. Reading
- * the partition's own values made every external drive look internal, which is
- * the one fact this module exists to report. So a node that carries no link of
- * its own takes the one from the disk above it.
+ * A node plus the link it inherits when it carries none. `lsblk` reports `RM`
+ * and `TRAN` on the DISK row only, so a partition prints `RM="0"`/`TRAN=""` on
+ * a removable USB drive; reading its own values makes every external drive look
+ * internal. A node without a link takes the disk's.
  */
 function toBlock(node: Record<string, unknown>, inherited: Link): RawBlock {
   const mountpoints = Array.isArray(node.mountpoints) ? node.mountpoints : [];
@@ -200,10 +193,8 @@ export async function listVolumes(
     if (!isRealVolume(block)) continue;
     const mountPoint = block.mountpoint as string;
     const fsType = block.fstype as string;
-    // Every probe here is BOUNDED. A wedged mount used to block the event loop
-    // inside `spawnSync`, which meant `volumes.list` never answered and every
-    // screen that reads a volume list hung with it — the app looked dead
-    // because one drive was sick.
+    // Every probe here is BOUNDED: a wedged mount blocked the event loop inside
+    // `spawnSync`, hanging `volumes.list` and every screen that reads it.
     const space = await diskSpaceAsync(spawn, mountPoint);
     // lsblk calls ntfs3 and fuseblk both `ntfs`; only findmnt tells them apart.
     // Could not verify: fail closed. `readOnly: null` is unknown, never "writable".

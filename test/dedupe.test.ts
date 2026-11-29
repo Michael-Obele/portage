@@ -1,15 +1,7 @@
 /**
- * The dedupe engine, asserted on.
- *
- * The first test is the one that matters most. docs/dedupe.md §6 rule 10:
- *
- *   "M5 acceptance includes hand-crafting a same-size-different-content pair and
- *    a same-episode pair, and confirming the first is NOT reported as identical
- *    and the second is NOT deleted. A dedupe tool that has never been shown a
- *    false positive is not yet trustworthy."
- *
- * A dedupe tool that has never been shown a false positive is not yet
- * trustworthy. So we show it one, deliberately.
+ * The dedupe engine, asserted on. docs/dedupe.md §6 rule 10 requires a hand-made
+ * same-size-different-content pair and a same-episode pair to be shown NOT reported and
+ * NOT deleted: a dedupe tool that has never seen a false positive is not trustworthy.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
@@ -159,11 +151,9 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
   });
 
   test("a fragment is never the keeper, even when its score wins", async () => {
-    // The invariant, and the reason it cannot live only in the cross-scan
-    // sweep: the 1080p file is the ONLY member of its resolution class, so
-    // nothing ever compared it. It is a partial download at a third of the
-    // 720p copy, and 1080p outranks 720p — so without this rule the complete
-    // copy is the one offered for the trash.
+    // Cannot live only in the cross-scan sweep: the 1080p file is the only member of its
+    // resolution class, so nothing compared it. At a third of the 720p copy and outranking
+    // it, the complete copy is what gets offered for the trash.
     const root = await drive();
     try {
       const fragment = await put(root, "Anime/Show.S01E05.1080p.WEB-DL.mkv", 90_000);
@@ -180,10 +170,8 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
   });
 
   test("re-electing after a flag never promotes a sub-floor member", async () => {
-    // The 1080p copy is flagged by the sweep (a 300 MB sibling in its class), so
-    // the group re-elects. Its only remaining member is a 25 MB 720p copy at 28 %
-    // of the group's largest — the old re-election took the next clean member in
-    // array order and made THAT the keeper.
+    // The sweep flags the 1080p copy (a 300 MB sibling in its class), so the group re-elects:
+    // its only remaining member is a 25 MB 720p copy at 28 % of the group's largest.
     const root = await drive();
     try {
       await put(root, "Show [1080p]/Show.S01E01.1080p.WEB-DL.mkv", 89_000);
@@ -302,10 +290,8 @@ describe("§5 — tier 2 groups what it can and never guesses the rest", () => {
   test("an abbreviated title groups only with itself, never with a spelled-out name", async () => {
     const root = await drive();
     try {
-      // `hrs` is Higehiro, and no parser can know that. What the cascade can do
-      // is refuse to MERGE the two spellings — which is the only outcome that
-      // could delete the wrong file. Grouping `hrs` with `hrs` is safe, and
-      // leaving it out was throwing away real duplicates.
+      // No parser can know `hrs` is Higehiro, so the cascade must refuse to MERGE the two
+      // spellings — the only outcome that could delete the wrong file. `hrs` with `hrs` is safe.
       await put(
         root,
         "Anime/hrs.s01e01.br720p.x264.400mb-pahe.in.mkv",
@@ -326,11 +312,8 @@ describe("§5 — tier 2 groups what it can and never guesses the rest", () => {
   test("the doc's own '- 07' filenames are read, not declared unparsed", async () => {
     const root = await drive();
     try {
-      // docs/dedupe.md §4 quotes these filenames as the reason tier 2 must be
-      // honest about what it cannot read. They are readable: a dash plus a
-      // number is a well-formed absolute marker, and the old parser's failure
-      // to see it (`parse-torrent-title` needs `S..E..` or `Ep..`) was the
-      // limitation, not the truth.
+      // docs/dedupe.md §4 quotes these as unreadable, but a dash plus a number is a
+      // well-formed absolute marker; `parse-torrent-title` needs `S..E..` or `Ep..`.
       await put(root, "Anime/Frieren - 07 [1080p][SubsPlease].mkv", 400_000);
       await put(
         root,
@@ -427,11 +410,8 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
   });
 
   test("a SECOND apply against the same scan cannot move the last copy", async () => {
-    // The report is a snapshot. After the first apply, the moved copy is still
-    // listed as a member, so "the group has another member" was true while the
-    // file it named was already in the trash — and the second apply moved the
-    // ONLY surviving copy. The rule is about copies on disk, not rows in a
-    // report, so survivors are re-checked against the filesystem.
+    // The report is a snapshot: after the first apply it still lists the moved copy as a
+    // member, so a second apply would move the ONLY survivor. Survivors are re-checked on disk.
     const root = await drive();
     try {
       await put(root, "Anime/x.mkv", 4096);

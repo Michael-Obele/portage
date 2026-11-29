@@ -1,24 +1,9 @@
 <script lang="ts">
 	/**
 	 * Duplicates — where the wasted space is, and exactly which copies move.
-	 *
-	 * The engine does the deciding and hands the screen opaque keys (`k0..kN`),
-	 * one per member. A path is never sent back: `dupes.apply` takes keys, and an
-	 * unknown key refuses the WHOLE call rather than moving part of a selection
-	 * nobody reviewed.
-	 *
-	 * Where the data comes from matters on this screen:
-	 *
-	 *  - The report is the `dupes` FRAME. `dupes.scan`'s answer is a tally
-	 *    (`{scanId, groups, keys, reclaimableBytes, trashDir}`), so the groups,
-	 *    the counts and the caveats are all read from the frame.
-	 *  - The confirmation is the `needsConfirm` FRAME, written before its answer,
-	 *    and it carries the engine's own path list and trash directory. The
-	 *    follow-up call sends `confirm: scanId` — the sheet collects the typed
-	 *    word, the engine compares its own pending id.
-	 *
-	 * Nothing here auto-scans: a scan walks every configured root and can take
-	 * minutes, so it happens when the person asks for it.
+	 * The engine decides and hands over opaque keys (`k0..kN`); a path is never sent
+	 * back, and an unknown key refuses the WHOLE call rather than moving part of a
+	 * selection nobody reviewed. Nothing auto-scans: a scan can take minutes.
 	 */
 
 	import ConfirmSheet from '#lib/components/app/confirm-sheet.svelte';
@@ -50,13 +35,9 @@
 	import { ageOf, dayAge } from '#lib/util/relative-time.ts';
 
 	/**
-	 * The report, the selection and the scan scope live in a module store (see
-	 * `lib/state/screens.svelte.ts`). A duplicate scan is minutes of work, and a
-	 * tab click used to throw it away — worse, a scan that FINISHED while another
-	 * tab was open produced a frame with no observer, so the report was lost even
-	 * though the engine had it.
-	 *
-	 * Reads are aliases; writes go through `screen.`.
+	 * In a module store (see `lib/state/screens.svelte.ts`): a scan is minutes of
+	 * work, so a tab click must not throw it away, and a frame that arrives with no
+	 * observer must still be captured. Reads are aliases; writes go through `screen.`.
 	 */
 	const screen = screens.dupes;
 	const scan = $derived(screen.scan);
@@ -79,20 +60,13 @@
 	const groups = $derived(scan?.groups ?? []);
 
 	/**
-	 * How many groups are mounted at once.
-	 *
-	 * MEASURED, not guessed: a real whole-drive name scan returned 5 262 groups
-	 * with 15 848 member rows, and mounting them all froze the webview hard
-	 * enough that no script would run. Fifty groups is a page a person can read;
-	 * the rest is one click away and the count is always on screen.
+	 * 50 — measured: a real whole-drive scan's 5 262 groups / 15 848 rows froze the
+	 * webview hard enough that no script would run.
 	 */
 	const GROUPS_PAGE = 50;
 	/**
-	 * The page size, keyed by the report and the rule that produced it.
-	 *
-	 * Derived from the key rather than reset by an effect: a new scan or a new
-	 * comparison starts at page one because the key changed, with no state
-	 * written during render.
+	 * Keyed by the report and the rule: a new scan or comparison starts at page one
+	 * because the key changed, with no state written during render.
 	 */
 	let paging = $state<{ key: string; shown: number }>({ key: '', shown: GROUPS_PAGE });
 	const pageKey = $derived(`${scan?.scanId ?? ''}|${screen.mode}|${screen.level}`);
@@ -111,13 +85,8 @@
 	);
 
 	/**
-	 * One sheet, two actions.
-	 *
-	 * `dupes.apply` moves the ticked copies to the trash; `trash.empty` deletes
-	 * what is already there for good. Both arrive as the engine's `needsConfirm`
-	 * frame, and both need the same typed word, so they share the component and
-	 * differ only in what it is told — a second sheet would be a second place for
-	 * the wording to drift.
+	 * `dupes.apply` and `trash.empty` both answer with a `needsConfirm` frame and need
+	 * the same typed word, so they share one sheet; a second would drift.
 	 */
 	const sheet = $derived.by(() => {
 		const pending = pendingConfirm;
@@ -127,10 +96,8 @@
 				action: 'trash.empty' as const,
 				title: 'Empty the trash',
 				confirmWord: 'Empty',
-				// The folder NAME, not the full path: the sheet already states
-				// "Deleting from: …/.portage/trash", and a repeated 60-character
-				// prefix wraps at an arbitrary byte — one real sheet broke
-				// "2026-11-07" into "2026-11-0" and "7", which reads as two folders.
+				// The folder NAME, not the full path: the sheet states the trash dir, and a
+				// repeated long prefix wraps mid-byte — "2026-11-07" became two folders.
 				paths: pending.paths.map((path) => path.split('/').pop() ?? path),
 				count: pending.count,
 				bytes: pending.bytes,
@@ -147,12 +114,8 @@
 	});
 
 	/**
-	 * What a scan covers.
-	 *
-	 * `configured` is the engine's own roots: `config.roots` plus the
-	 * destination. `drive` is the mount that holds the destination, because the
-	 * archive IS a drive — someone tidying 2 TB means the whole thing, and the
-	 * configured roots are usually one folder on it.
+	 * `configured` is the engine's own roots; `drive` is the mount holding the
+	 * destination — tidying 2 TB means the whole drive, not one folder on it.
 	 */
 	const scope = $derived(screen.scope);
 	/** The folders a scan is pointed at, when it is not the whole drive. */
@@ -166,10 +129,9 @@
 		if (dest === '') return null;
 		let best: string | null = null;
 		for (const volume of app.volumes) {
-			// NEVER the root filesystem. When the archive drive is unplugged the
-			// destination path still sits under `/`, so the longest-containing
-			// mount becomes `/` and a "whole drive" scan would walk the entire
-			// system disk. That is not what anyone means by the archive drive.
+			// NEVER the root filesystem: with the drive unplugged the destination still
+			// sits under `/`, so the longest mount becomes `/` and a whole-drive scan
+			// would walk the system disk.
 			if (volume.mountPoint === '/') continue;
 			if (!isInsideMount(dest, volume.mountPoint)) continue;
 			if (best === null || volume.mountPoint.length > best.length) best = volume.mountPoint;
@@ -178,11 +140,8 @@
 	});
 
 	/**
-	 * Whether there is something to scan.
-	 *
-	 * The Scan button is dead until a target exists: a scan that silently falls
-	 * back to "whatever the config happens to say" is how a person tidies a
-	 * folder they never chose.
+	 * Scan stays dead until a target exists: falling back to "whatever the config
+	 * says" is how a person tidies a folder they never chose.
 	 */
 	const canScan = $derived(
 		scope === 'drive' ? driveMount !== null : folders.length > 0
@@ -193,11 +152,7 @@
 		scope === 'drive' ? (driveMount === null ? null : [driveMount]) : folders
 	);
 
-	/**
-	 * A dead engine is a condition of the world, not an event to copy into state:
-	 * deriving it means a skeleton can never keep shimmering over an engine that
-	 * has already exited, and no effect has to write anything.
-	 */
+	/** A dead engine is a condition of the world, derived — never copied into state. */
 	const engineStopped = $derived(app.connection === 'stopped');
 	const busy = $derived(scanning && !engineStopped);
 
@@ -228,10 +183,8 @@
 				? 'Comparing the scan roots. Nothing moves until you pick it.'
 				: 'Comparing the scan roots again; the groups below are the previous report.';
 		}
-		// The stat strip below already carries files, bytes, groups and the
-		// reclaimable total. Repeating those four numbers in a sentence 100 px
-		// above the strip made the screen look generated, and gave a reader two
-		// places to check for one fact.
+		// The stat strip below carries files, bytes, groups and the reclaimable total;
+		// repeating them here gave a reader two places to check for one fact.
 		if (current !== null) return '';
 		return mode === 'identical'
 			? 'Reads every byte of every same-size file to prove a copy. Slow on a whole drive; Cancel stops it.'
@@ -277,9 +230,8 @@
 	});
 
 	/**
-	 * A cold launch starts with no volumes, and the engine emits none at startup —
-	 * so a persisted "Whole drive" scope would show a selected-but-disabled chip
-	 * and refuse every scan. Ask once, the same way Home and Plan do.
+	 * A cold launch has no volumes and the engine emits none, so a persisted "Whole
+	 * drive" scope would be a disabled chip. Ask once, as Home and Plan do.
 	 */
 	let asked = $state(false);
 	$effect(() => {
@@ -294,20 +246,14 @@
 	});
 
 	/**
-	 * The unreadable names, grouped by why.
-	 *
-	 * On a real archive this list is long and has few distinct causes, so the
-	 * screen shows causes with counts, not one row per file. A wall of six
-	 * thousand lines teaches nobody anything.
+	 * Grouped by cause, not one row per file: a real archive lists six thousand
+	 * names with few distinct reasons, and a wall of lines teaches nobody anything.
 	 */
 	const unparsedGroups = $derived(scan === null ? [] : groupUnparsed(scan.unparsed));
 
 	/**
-	 * A whole-drive scan whose mount is not known yet.
-	 *
-	 * The button is disabled rather than allowed to fail: the guard inside
-	 * `scanNow` is the safety net, and this is the same rule stated early enough
-	 * that nobody has to read an error to learn it.
+	 * Disabled rather than allowed to fail: the guard inside `scanNow` is the safety
+	 * net, and this states the same rule early enough to skip reading an error.
 	 */
 	const driveUnknown = $derived(scope === 'drive' && driveMount === null);
 
@@ -318,16 +264,9 @@
 	);
 
 	/**
-	 * Stop a scan.
-	 *
-	 * A real cancel. The scan runs on the engine's own task, so this line is read
-	 * while it works; the engine kills the walker child. It used to be impossible
-	 * for one reason only: the command loop is sequential, so nothing could be
-	 * read while a scan was being awaited. Backgrounding the scan fixed that.
-	 *
-	 * The stop itself is reported by the engine's `cancelled` frame, which is what
-	 * tells the person nothing was changed. A refusal here only means the scan had
-	 * already finished, so it is not a failure.
+	 * A real cancel: the scan runs on the engine's own task, so this line is read
+	 * while it works (a sequential command loop could not). The engine's `cancelled`
+	 * frame is what reports it; a refusal only means the scan had already finished.
 	 */
 	async function cancelScan(): Promise<void> {
 		screen.failure = null;
@@ -339,15 +278,9 @@
 	}
 
 	/**
-	 * Start a scan.
-	 *
-	 * The answer comes back at once (`started: true`); the report arrives as a
-	 * `dupes` frame, and THAT is what clears `scanning`. Clearing it here would
-	 * race a whole-drive scan and show an empty screen while it ran.
-	 *
-	 * A FIRST scan re-reads the drive. A repeat reuses the engine's walk, which
-	 * makes pressing Scan again instant; `Re-read drive` is the deliberate
-	 * refresh. `refresh: false` on a mode change is the same path.
+	 * The answer is immediate; the `dupes` frame is what clears `scanning`, so
+	 * clearing it here would race a whole-drive scan. A first scan re-reads the
+	 * drive, a repeat reuses the walk; `Re-read drive` is the deliberate refresh.
 	 */
 	async function scanNow(options: { refresh?: boolean } = {}): Promise<void> {
 		if (scanning) return;
@@ -374,12 +307,8 @@
 	}
 
 	/**
-	 * Re-cut the same walk under a new rule.
-	 *
-	 * A mode or similarity change throws the report away (it answered a different
-	 * question), so this rebuilds it without touching the drive. Cheap enough to
-	 * run on every change, which is the point: the same list, compared as often
-	 * as you like.
+	 * A mode or similarity change answers a different question, so the report is
+	 * rebuilt from the same walk without touching the drive.
 	 */
 	function applyRuleChange(): void {
 		if (scanning) return;
@@ -400,10 +329,7 @@
 		screen.setFolders(folders.filter((folder) => folder !== path));
 	}
 
-	/**
-	 * The first `dupes.apply`: no `confirm`, so the engine answers with the
-	 * `needsConfirm` frame, which is what opens the sheet.
-	 */
+	/** No `confirm`, so the engine answers with the `needsConfirm` frame that opens the sheet. */
 	async function requestMove(): Promise<void> {
 		const current = scan;
 		if (current === null || moveDisabled) return;
@@ -475,11 +401,8 @@
 		}
 	}
 	/**
-	 * Put moved files back where they came from.
-	 *
-	 * Keys only: the engine holds what each key means, so this screen cannot name
-	 * a path to write to. The engine refuses rather than overwrite, so this needs
-	 * no typed-word sheet — it is the inverse of a delete.
+	 * Keys only: the engine holds what each key means, so this cannot name a path.
+	 * It refuses rather than overwrite, so no typed-word sheet is needed.
 	 */
 	async function restoreMoves(keys: string[]): Promise<void> {
 		if (keys.length === 0 || restoring) return;
@@ -530,11 +453,8 @@
 	}
 
 	/**
-	 * Read the trash.
-	 *
-	 * Cheap (one directory walk) and read-only, so it is safe to call on mount, on
-	 * scope change and after every move. It answers with the bytes a move has NOT
-	 * freed, which is the number this screen used to leave out.
+	 * Cheap and read-only, so safe on mount, on scope change and after every move.
+	 * It answers with the bytes a move has NOT freed.
 	 */
 	async function refreshTrash(): Promise<void> {
 		// QUEUED, not dropped. Returning early meant the refresh after a move was
@@ -565,12 +485,8 @@
 	let refreshQueued = false;
 
 	/**
-	 * The first `trash.empty`: no `confirm`, so the engine answers with the sheet.
-	 *
-	 * `days` is the scope: omitted empties the whole trash, an array empties those
-	 * day folders, and `[]` with `loose` empties the files sitting directly in the
-	 * trash root. The scope is remembered for the confirm, because a confirm that
-	 * forgot it would empty everything the sheet just promised not to.
+	 * No `confirm`, so the engine answers with the sheet. The scope is remembered for
+	 * the confirm: one that forgot it would empty everything.
 	 */
 	async function requestEmpty(days?: string[], loose = false): Promise<void> {
 		const current = trash;
@@ -619,10 +535,9 @@
 			screen.trash = null;
 			await refreshTrash();
 
-			// The delta is the proof, when the filesystem will report it. NTFS
-			// rounds allocation, so the two numbers never match to the byte — and a
-			// sentence with two different answers to "how much did I free" is worse
-			// than one. The counted bytes are the number we can stand behind.
+			// NTFS rounds allocation, so the delta and the counted bytes never match —
+			// and two answers to "how much did I free" is worse than one. The counted
+			// bytes are the number we can stand behind.
 			app.pushNotice(
 				failed > 0 ? 'warn' : 'info',
 				failed > 0
@@ -945,12 +860,9 @@
 	{/if}
 
 	{#if trash !== null && trash.totalFiles > 0}
-		<!-- ABOVE the groups on purpose. "Move to trash" frees NOTHING on the same
-		     drive: the bytes land in .portage/trash and stay there. So the number a
-		     person can act on is the one already waiting, and putting it below a
-		     list of groups hid it behind a scroll on the real drive.
-		     Gated on FILES, not bytes: a trash of zero-byte entries still needs a
-		     way out. -->
+		<!-- ABOVE the groups on purpose: "Move to trash" frees NOTHING on the same
+		     drive, so the bytes already waiting are the number a person can act on.
+		     Gated on FILES: a trash of zero-byte entries still needs a way out. -->
 		<section class="flex flex-col gap-3 rounded-surface border border-border bg-card p-4">
 			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<h2 class="text-lead font-medium text-foreground">In the trash</h2>
@@ -1079,11 +991,9 @@
 		</section>
 	{/if}
 
-	<!-- The scan's own line, whenever one is running.
-	     A RE-scan keeps the previous report on screen (`Comparing the scan roots
-	     again`), so this must not live inside the "no report yet" branch: that is
-	     exactly the case where the old report is showing and the person has no
-	     way to see progress or stop a scan that is rehashing the drive. -->
+	<!-- A RE-scan keeps the previous report on screen, so this must not live inside
+	     the "no report yet" branch — that is exactly when the person needs progress
+	     and a way to stop. -->
 	{#if scanning}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
 			<span class="font-mono tabular-nums text-foreground" data-numeric>{scanSeconds} s</span>

@@ -1,13 +1,8 @@
 /**
- * The trash — the step that turns "reclaimable" into reclaimed bytes.
- *
- * `applySelection` MOVES a duplicate to `<destRoot>/.portage/trash/<date>/`, and
- * on the same drive that frees exactly zero. Everything here exists to make the
- * second step honest, so these tests are about two things and nothing else:
- *
- *  1. the numbers a screen shows match what is actually on disk;
- *  2. nothing outside `<destRoot>/.portage/trash/` can ever be deleted, however
- *     it arrives, including through a symlink.
+ * The trash — where "reclaimable" becomes reclaimed bytes. `applySelection` only MOVES a
+ * duplicate into `<destRoot>/.portage/trash/<date>/`, freeing zero on the same drive, so
+ * these tests are: the numbers a screen shows match the disk, and nothing outside that
+ * trash directory can be deleted however it arrives, symlinks included.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";

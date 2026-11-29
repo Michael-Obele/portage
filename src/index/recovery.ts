@@ -1,22 +1,8 @@
 /**
- * Crash recovery.
- *
- * Portage reconciles on **every** run, before it does anything else. A tool
- * that only notices corruption when a transfer fails is a tool that will, at
- * some point, tell you a file is fine when it is half a season old.
- *
- * The rules, in the order they are applied:
- *
- *  1. A row left in `copying` means the process died mid-transfer. That is
- *     `failed(reason=interrupted)` — never silently resumed, because "was it
- *     half-written or complete?" is exactly the question the verify gate exists
- *     to answer.
- *  2. A `verified` row whose destination is gone from disk is `failed(missing)`.
- *     The journal claims proof the drive cannot corroborate. A destination that
- *     cannot be read is listed as `unreadable` and the row is left alone.
- *  3. A partial in `.portage/partial/` with no matching row is reported, never
- *     adopted blindly — it may belong to a run from a different machine.
- *  4. A run still marked `running` is closed as `interrupted`.
+ * Crash recovery. Portage reconciles on **every** run before anything else: a
+ * `copying` row is failed as `interrupted`, never resumed; a `verified` row whose
+ * destination is gone is failed and an unreadable one left alone; an orphan
+ * partial is reported, not adopted; a stale `running` run is closed as interrupted.
  */
 
 import { readdir } from "node:fs/promises";
@@ -149,11 +135,9 @@ export async function reconcile(
 }
 
 /**
- * Pre-flight check on the destination, run before a single byte moves.
- *
- * A read-only NTFS mount is the classic failure here: Windows left the dirty
- * bit set, Linux mounted the volume `ro`, and everything *looks* fine until the
- * first write fails 8 GB in.
+ * Pre-flight check on the destination, run before a byte moves. A read-only NTFS
+ * mount is the classic failure: Windows left the dirty bit set, Linux mounted it
+ * `ro`, and nothing looks wrong until the first write fails.
  */
 export interface DestinationCheck {
   ok: boolean;
@@ -178,11 +162,9 @@ export const DESTINATION_UNREADABLE =
   "the destination could not be read; nothing was changed";
 
 /**
- * True when a mount's option list carries the `ro` flag.
- *
- * Matching `ro` as a substring is wrong: `errors=remount-ro` is an option on
- * ordinary read-write ext4 mounts, and it made every destination on such a
- * filesystem look read-only. Split on commas and compare whole tokens.
+ * True when a mount's option list carries the `ro` flag. Substring matching is
+ * wrong — `errors=remount-ro` on a read-write ext4 mount would match — so split
+ * on commas and compare whole tokens.
  */
 export function isReadOnlyMount(options: string): boolean {
   return options.split(",").some((option) => option.trim() === "ro");
@@ -276,10 +258,8 @@ export function judgeDestination(
   if (read.space.kind === "unreadable") return unreadable();
 
   const { free, total } = read.space;
-  // The headroom is a margin for the bytes this run is about to write. A plan
-  // that moves nothing writes nothing, so it needs no margin — without this,
-  // `0 > free - reserve` refused an EMPTY plan on any drive with less free
-  // space than the reserve (2 % of 2 TB is 40 GB).
+  // The headroom is a margin for the bytes about to be written, so an empty plan
+  // needs none — otherwise `0 > free - reserve` refuses it on a small drive.
   const reserve = plannedBytes > 0 ? Math.ceil(total * headroom) : 0;
   const usable = free - reserve;
 

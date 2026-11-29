@@ -1,13 +1,9 @@
 <script lang="ts">
 	/**
-	 * The toast region: engine `notice` frames plus local confirmations.
-	 *
-	 * Bottom right, three at a time, dismissible, and at most ONE action each —
-	 * a toast offering two choices is a dialog wearing the wrong clothes.
-	 *
-	 * sonner is the renderer; `app.notices` is the model. This mirrors the model
-	 * into sonner by id, so a notice that is dismissed in either place is gone
-	 * from both rather than reappearing.
+	 * The toast region: engine `notice` frames plus local confirmations. Bottom
+	 * right, three at a time, at most ONE action each — two would be a dialog.
+	 * sonner renders; `app.notices` is the model. Mirror by id so a dismissal in
+	 * either place is gone from both.
 	 */
 	import { toast, type ExternalToast } from 'svelte-sonner';
 	import type { Notice } from '#lib/state/app.svelte.ts';
@@ -59,12 +55,9 @@
 	closeButton
 	richColors={false}
 	/*
-	 * Clears the sticky action bar on Plan, Purge and Duplicates.
-	 *
-	 * The CSS rule in layout.css sets the same thing, but sonner positions the
-	 * stack itself and wins over it — a bottom-right toast landed on the move
-	 * button on the real Duplicates screen. This is the prop sonner actually
-	 * reads, so it is the one that works.
+	 * Clears the sticky action bar on Plan, Purge and Duplicates: sonner positions
+	 * the stack itself and beats the CSS rule in layout.css, so the prop is what
+	 * works.
 	 */
 	offset={{ bottom: '5.5rem' }}
 	toastOptions={{

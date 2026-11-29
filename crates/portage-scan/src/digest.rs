@@ -1,16 +1,6 @@
 //! The digester: sha256 of a list of files, on more than one core.
-//!
-//! Two modes, and the difference is the whole safety argument:
-//!
-//! * `full` reads every byte. It is the only thing that may CONFIRM two files
-//!   are the same.
-//! * `sample` reads the first, middle and last 64 KiB. It may only REJECT a
-//!   non-duplicate: two 1 MiB files differing in exactly one byte outside those
-//!   three windows produce an equal sample and an unequal full digest.
-//!
-//! The sample digest is byte-for-byte the one `src/util/hash.ts` produces — the
-//! file's size as a decimal string, then the three windows in ascending offset
-//! order — because a scan that switches engines must not change its answer.
+//! `full` reads every byte and may CONFIRM identity; `sample` reads three 64 KiB
+//! windows and may only REJECT. Agrees byte-for-byte with `src/util/hash.ts`.
 
 use std::collections::BTreeSet;
 use std::fs::File;

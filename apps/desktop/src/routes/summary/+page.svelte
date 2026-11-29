@@ -1,14 +1,9 @@
 <script lang="ts">
 	/**
-	 * Run summary — the receipt.
-	 *
-	 * Every figure is the engine's own `EngineSummary` from the terminal `run`
-	 * frame. Nothing here is measured by the UI, because a receipt the UI wrote
-	 * for itself would agree with nothing in the journal.
-	 *
-	 * The one action that looks like a retry is not one, and says so: the engine
-	 * has no `retry` command yet, so each failure hands over the exact command
-	 * line instead.
+	 * Run summary — the receipt. Every figure is the engine's own `EngineSummary`
+	 * from the terminal `run` frame; the UI measures nothing, or its receipt would
+	 * agree with nothing in the journal. There is no `retry` command, so each
+	 * failure hands over the exact command line instead.
 	 */
 	import { goto } from '$app/navigation';
 

@@ -1,12 +1,8 @@
 <script lang="ts">
 	/**
-	 * Pause and Stop — and the sentence that stops them from being a lie.
-	 *
-	 * The engine honours both only BETWEEN files: a file already in flight runs
-	 * to the end of its copy. A control that implied instant preemption would be
-	 * the most convincing lie in the app, so the meaning is written out under the
-	 * buttons as well as in each control's own description. A tooltip is not a
-	 * label.
+	 * Pause and Stop are honoured only BETWEEN files — one in flight runs to the
+	 * end of its copy — so the meaning is written under the buttons, not left to a
+	 * tooltip.
 	 */
 	import type { Snippet } from 'svelte';
 	import { cn } from '#lib/utils.ts';

@@ -1,8 +1,7 @@
 /**
  * UI journey sweep: serve the built SPA, drive it in headless Chrome over CDP.
- *
- * Proves the SCREENS against the fixture; the engine has its own suites. Run from
- * apps/desktop: `bun run build && bun run ui:sweep`.
+ * Proves the SCREENS; the engine has its own suites. Run `bun run build &&
+ * bun run ui:sweep` from apps/desktop.
  */
 /// <reference types="bun" />
 import { existsSync, mkdirSync } from 'node:fs';
@@ -135,11 +134,8 @@ async function evaluate(page: Cdp, expression: string): Promise<unknown> {
 }
 
 /**
- * Navigate and wait for the document to settle.
- *
- * CDP will happily evaluate against a context that is being torn down by a
- * navigation, which surfaces as an opaque "Uncaught". Waiting for
- * `readyState === 'complete'` removes the race instead of retrying around it.
+ * Navigate and wait for `readyState === 'complete'`. CDP will otherwise evaluate
+ * against a context a navigation is tearing down: an opaque "Uncaught".
  */
 async function goto(page: Cdp, url: string): Promise<void> {
   await page.send('Page.navigate', { url });

@@ -1,11 +1,8 @@
 <script lang="ts">
 	/**
-	 * Home: the state of things, and the one thing to do next.
-	 *
-	 * Three questions, in the order a person asks them: where do my files go,
-	 * where do they come from, and what now. The screen keeps no detail of its
-	 * own: every path, count and word comes from the engine's frames, so it
-	 * cannot disagree with the screens that drill into them.
+	 * Home: where files go, where they come from, and the one thing to do next. It
+	 * keeps no detail of its own — every path and count comes from the engine's
+	 * frames, so it cannot disagree with the screens that drill into them.
 	 */
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import CircleDot from '@lucide/svelte/icons/circle-dot';
@@ -73,14 +70,9 @@
 	);
 
 	/**
-	 * The one thing that can actually be done next.
-	 *
-	 * This screen used to lead with "Plan a pull" in the accent slot no matter
-	 * what — but with no destination, or no folder chosen, that pull cannot run:
-	 * the engine refuses it and the person is sent to another screen to read a
-	 * command line they have to type. The loudest control on the first screen was
-	 * the one guaranteed to fail. Now the accent slot names the next step that
-	 * will succeed, and every branch of it is a real action, not a scroll.
+	 * The accent slot names the next step that will succeed: with no destination or
+	 * no folder chosen, "Plan a pull" is refused. Every branch is a real action,
+	 * not a scroll.
 	 */
 	const nextStep = $derived.by(
 		(): {
@@ -155,16 +147,11 @@
 	function videosPath(mount: string): string {
 		return `${mount.replace(/\/+$/, '')}/Videos`;
 	}
+	/** `df` sends 0 when it could not read a volume, so 0 means unknown, never empty. */
 
 	/**
-	 * The engine sends 0 when `df` could not read a volume, so a zero here means
-	 * "unknown", never "empty". `0 B` would be a number nobody measured.
-	 */
-	/**
-	 * The volume label, unless it only repeats the folder it is mounted at.
-	 *
-	 * `OLD BACKUP` on `/media/node/OLD BACKUP` is the same word twice, and a row
-	 * that says it twice reads as two facts that disagree.
+	 * The label, unless it only repeats the folder it is mounted at — `OLD BACKUP`
+	 * on `/media/node/OLD BACKUP` reads as two facts that disagree.
 	 */
 	function labelSuffix(volume: Volume): string {
 		const label = volume.label?.trim() ?? '';
@@ -208,11 +195,8 @@
 	}
 
 	/**
-	 * Save one phone's folders, then re-read the config the engine wrote.
-	 *
-	 * `config.set` takes the whole `devices` table and the engine owns the file,
-	 * so this goes through the same task/failure path as every other write on
-	 * this screen: a refusal lands in the band above with the engine's own fix.
+	 * `config.set` takes the whole `devices` table and the engine owns the file, so
+	 * a refusal lands in the failure band above with the engine's own fix.
 	 */
 	async function saveRoots(deviceId: string, roots: string[]): Promise<void> {
 		savingTo = deviceId;
@@ -291,20 +275,16 @@
 	let requested = $state(false);
 
 	/**
-	 * Read this screen's facts once the shell has settled which engine answers.
-	 *
-	 * This is a request to an external process, not state mirrored into a rune:
-	 * the shell chooses the port (a real engine or a fixture) inside its own
-	 * mount, later than this screen's, so `onMount` can reach a port that is
-	 * about to be replaced.
+	 * A request to an external process, not state mirrored into a rune: the shell
+	 * picks the engine port inside its own mount, later than this screen's, so
+	 * `onMount` can reach a port about to be replaced.
 	 */
 	$effect(() => {
 		if (requested) return;
 		if (app.connection !== 'connected' && app.connection !== 'mock') return;
-		// `destinationConfigured` is what decides whether asking for the config
-		// is meaningful, and it arrives in the `ready` frame. Reading before
-		// that frame makes the answer "unknown", and a first run then looked
-		// fully configured because `config.get` still answers with defaults.
+		// `destinationConfigured` arrives in the `ready` frame; reading before it
+		// answers "unknown", and a first run then looked fully configured because
+		// `config.get` still answers with defaults.
 		if (app.ready === null) return;
 		requested = true;
 		readEverything();
@@ -477,9 +457,8 @@
 				{#each app.volumes as volume (volume.device)}
 					{@const refusal = destinationRefusal(volume)}
 					<li class="flex items-center gap-3 px-3 py-2">
-						<!-- Identity on the left, capacity on the right. The old row ran five
-						     facts together on one line, so "2TB" (the volume label) sat beside
-						     "of 1.8 TB" (the real size) and read as a contradiction. -->
+						<!-- Capacity stays apart from the label: "2TB" beside "of 1.8 TB"
+						     reads as a contradiction. -->
 						<div class="flex min-w-0 flex-col">
 							<span class="truncate font-mono text-body text-foreground" title={volume.mountPoint}>
 								{volume.mountPoint}
@@ -571,9 +550,8 @@
 								{#if device.android.trim() !== ''}
 									<span class="text-label text-muted-foreground">Android {device.android}</span>
 								{/if}
-								<!-- The serial is what is printed on the phone and on its box;
-								     the config key is a sha1 of it, which no person can
-								     recognise and which read as a second, conflicting name. -->
+								<!-- The serial, not the config key: a sha1 is no name a person
+								     can recognise. -->
 								<span class="font-mono text-caption text-muted-foreground">
 									{device.serial}
 								</span>

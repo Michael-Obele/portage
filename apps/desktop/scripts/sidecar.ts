@@ -1,16 +1,7 @@
 /**
- * Stage the engine binary where Tauri's bundler looks for it.
- *
- * `externalBin` names the binary WITHOUT a target triple; Tauri appends the
- * host triple when it resolves the file, so the staged copy must carry it.
- * Run from apps/desktop: `bun run sidecar`, or `SKIP_BUILD=1 bun run sidecar`
- * to restage a binary that is already in dist/.
- *
- * TWO binaries are staged: the engine (`portage`) and the Rust scanner
- * (`portage-scan`). The scanner is not optional — it is what makes a whole-drive
- * scan take 4 s instead of 3 minutes — so a build that silently omits it would
- * ship a product that feels broken. Its absence is therefore a FAILURE here, and
- * Doctor reports it if it is somehow missing at runtime.
+ * Stage the engine and the Rust scanner where Tauri's bundler looks for them.
+ * `externalBin` names a binary WITHOUT a triple and Tauri appends the host
+ * triple, so the staged copy carries it. A missing scanner is a failure here.
  */
 /// <reference types="bun" />
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';

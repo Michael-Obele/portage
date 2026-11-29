@@ -1,10 +1,7 @@
 /**
- * Trash emptying on the archive drive, through the engine's own two-step confirm.
- *
- * Only one day folder is named: the one this run creates. The rest of the owner's
- * trash is never selected, and loose files are never selected. The folder name is
- * fresh, so a folder that already exists makes the run refuse.
- *
+ * Trash emptying through the engine's own two-step confirm, naming only the day folder
+ * this run created — the owner's other trash is never selected, and a folder that
+ * already exists makes the run refuse.
  * Usage: bun scripts/bench/exercise-trash.ts <archive-root>
  */
 import { existsSync } from "node:fs";

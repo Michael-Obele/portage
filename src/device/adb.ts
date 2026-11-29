@@ -1,10 +1,7 @@
 /**
- * The adb adapter.
- *
- * Everything the tool knows about a phone goes through here. No command in
- * this file deletes anything — `removeDeviceFile` exists but is only reachable
- * from the explicit purge/delete step in the transfer engine, never as a side
- * effect of copying.
+ * The adb adapter — every phone interaction goes through here. No command in
+ * this file deletes anything; `removeDeviceFile` is reachable only from the
+ * explicit purge step, never as a side effect of copying.
  */
 
 import { join } from "node:path";
@@ -94,14 +91,9 @@ function toolDirs(env: Record<string, string | undefined>): string[] {
 }
 
 /**
- * Every absolute path the resolver tries after `PATH`, in order.
- *
- * `PATH` alone is not enough for this app. A desktop launch inherits the
- * session PATH (`/usr/local/bin:/usr/bin:/bin` plus a few snap dirs) and never
- * reads a shell's rc file, so an SDK under `$HOME` is invisible to it even
- * though the same person's terminal finds adb without complaint. Nothing here
- * is assumed to exist: `Bun.which` decides, and this list is what a failure
- * reports.
+ * Every absolute path the resolver tries after `PATH`. A desktop launch reads
+ * no shell rc file, so an SDK under `$HOME` is invisible to it though a terminal
+ * finds adb fine. `Bun.which` decides; this list is what a failure reports.
  */
 export function adbSearchPaths(
   env: Record<string, string | undefined> = Bun.env,
@@ -115,12 +107,9 @@ export function adbSearchPaths(
 }
 
 /**
- * Find adb: the configured path, then `PATH`, then the usual SDK folders.
- *
- * A configured path that does not resolve is NOT fatal. It is reported (the
- * source becomes `path` or `search`), because refusing to run when a working
- * adb sits one directory over helps nobody. `doctor` is where a stale
- * `adb_path` gets called out.
+ * Find adb: the configured path, then `PATH`, then the usual SDK folders. A
+ * stale `adb_path` is not fatal — the source is reported instead, and `doctor`
+ * is what calls it out.
  */
 export async function resolveAdbBinary(
   configuredPath = "",
@@ -283,10 +272,8 @@ export class Adb {
   }
 
   /**
-   * Walk a directory tree with one round trip.
-   *
-   * A single `find -printf` beats one `ls` per directory by orders of magnitude,
-   * and it is the only way to avoid the trap where `ls -lS` reports every
+   * Walk a directory tree with one round trip. A single `find -printf` beats one
+   * `ls` per directory, and avoids the trap where `ls -lS` reports every
    * directory as 4096 bytes.
    */
   async walk(
@@ -407,7 +394,7 @@ export class Adb {
     remoteCommand: string,
     signal?: AbortSignal,
   ): Promise<StreamInProcess> {
-    // shortcut: stderr is piped and not read, so a command that writes a lot to stderr can block; drain it when that matters.
+    // stderr is piped and not read; a command that writes a lot to it can block.
     const proc = Bun.spawn(this.phoneArgs(serial, "shell", "-T", remoteCommand), {
       stdin: "pipe",
       stdout: "ignore",
@@ -454,12 +441,9 @@ export class Adb {
   }
 
   /**
-   * Delete a file from the device.
-   *
-   * Only ever called from the explicit deletion step, and only for a file that
-   * was verified in this same run. Keeping it here — rather than letting
-   * transports delete as they go — is what makes "nothing is deleted as a side
-   * effect of copying" checkable.
+   * Delete a file from the device — only from the explicit deletion step, only
+   * for a file verified in this run. Keeping it here rather than in the
+   * transports is what keeps "nothing is deleted as a side effect" checkable.
    */
   async removeDeviceFile(serial: string, path: string): Promise<boolean> {
     const res = await this.shell(serial, `rm -f -- '${path}'`);
@@ -786,17 +770,9 @@ export function deviceId(fallbackSerial: string, roSerial = ""): string {
 }
 
 /**
- * Parse `lsusb -t` into a per-device speed map.
- *
- * The reason this exists: both the phone and the drive were enumerating on a
- * 480M (USB 2) bus, which meant the **cables** were the bottleneck, not the
- * ports. A tool that just reported "slow" would never find that.
- *
- * The tree format is:
- *   /:  Bus 02.Port 1: Dev 1, Class=root_hub, Driver=xhci_hcd/4p, 10000M
- *       |__ 1.1: Dev 2, If 0, Class=Hub, Driver=hub/4p, 5000M
- * so the device address is `port.addr` *before* the colon and the negotiated
- * speed is the last comma-separated field.
+ * Parse `lsusb -t` into a per-device speed map. It exists because a 480M (USB 2)
+ * link — bad cables rather than bad ports — is invisible to a tool that only
+ * reports "slow".
  */
 export function parseLsusbTree(stdout: string): Map<string, number> {
   const speeds = new Map<string, number>();
@@ -805,7 +781,7 @@ export function parseLsusbTree(stdout: string): Map<string, number> {
   for (const raw of stdout.split("\n")) {
     const line = raw.replace(/\r/g, "");
 
-    // Real output is `/:  Bus 02.Port 1: Dev 1, …`; older builds print `Bus 02@1`.
+    // `[.@]`: some adb builds print `Bus 02@1` instead of `Bus 02.Port 1`.
     const busMatch = /Bus\s+(\d+)[.@]/.exec(line);
     if (busMatch?.[1]) {
       bus = busMatch[1];
@@ -842,13 +818,9 @@ export function isUsb2(speedMbit: number): boolean {
 }
 
 /**
- * The ready devices a command may act on, honouring an optional filter.
- *
- * One implementation for the CLI and for `serve`: the filter matches an id
- * prefix, an exact serial, or a model substring, and a filter that matches
- * nothing is an error that lists what is attached — never an empty run. Two
- * copies of this drifted once already (different separators, different
- * formatting); the rule lives here now.
+ * Ready devices a command may act on, honouring an optional filter. One
+ * implementation for the CLI and for `serve`; a filter matching nothing is an
+ * error listing what is attached, never an empty run.
  */
 export async function selectReady(
   adb: Adb,

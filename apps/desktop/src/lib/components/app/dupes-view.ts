@@ -1,23 +1,8 @@
 /**
- * The Duplicates screen's selection rules and its copy — pure, so `bun test`
- * can drive every one of them with no compiler.
- *
- * Three rules shape this file, and they come from the wire contract rather than
- * from taste:
- *
- *  1. **A key, never a path.** The engine issues one opaque key per member
- *     (`k0..kN`) for the life of a scan and refuses the WHOLE call for a key it
- *     did not issue, so a selection is a set of keys and a path is only ever
- *     display text.
- *  2. **The report travels in the `dupes` FRAME.** `dupes.scan`'s ANSWER is a
- *     tally (`{scanId, groups, keys, reclaimableBytes, trashDir}`), so every
- *     number a person reads comes from the frame. Reading the report out of the
- *     answer is exactly the mistake that once crashed a screen.
- *  3. **The engine's words are not softened.** `reason`, `scoreReason` and
- *     `suspicious` are shown verbatim by the screen; nothing here rewrites
- *     them into friendlier copy.
- *
- * No Svelte import: `bun test` can drive all of it with no compiler.
+ * The Duplicates screen's selection rules and its copy — pure, no Svelte import.
+ *  1. A selection is a set of engine-issued KEYS; a path is display text only.
+ *  2. Numbers come from the `dupes` FRAME, never from `dupes.scan`'s tally.
+ *  3. `reason`, `scoreReason` and `suspicious` are shown verbatim, never softened.
  */
 import type {
 	AnswerFor,
@@ -30,20 +15,12 @@ import { formatBytes, plural } from '#lib/util/format.ts';
 
 // --- the member chip --------------------------------------------------------
 
-/**
- * What a member row's chip says.
- *
- * A subset of `StateChipState`, declared here rather than imported from the
- * component so this module stays free of anything Svelte-shaped.
- */
+/** A member chip's word. Declared here, not imported, so nothing Svelte-shaped. */
 export type MemberTone = 'kept' | 'duplicate' | 'skipped';
 
 /**
- * A member's chip.
- *
- * `suspicious` outranks `keep`: the engine never keeps a file it flagged, and a
- * member that somehow does wear both is a problem first (the row prints the
- * engine's own word beside the chip).
+ * A member's chip. `suspicious` outranks `keep`: a member wearing both is a
+ * problem first.
  */
 export function memberTone(member: WireDupeMember): MemberTone {
 	if (member.suspicious !== null) return 'skipped';
@@ -53,18 +30,10 @@ export function memberTone(member: WireDupeMember): MemberTone {
 // --- selection --------------------------------------------------------------
 
 /**
- * The default selection: every copy the engine did NOT pick as the keeper.
- *
- * Tier 1 only. A tier-1 group is byte-identical — the copies really are the
- * same file, so ticking the redundant one is a safe default and the action is
- * one click. A tier-2 group is a name-and-size match ("same episode, different
- * release"), and those copies can differ in subtitles, audio or resolution;
- * pre-ticking a guess is how a person loses the only copy carrying their
- * language. Tier 2 starts UNTICKED and has to be chosen on purpose.
- *
- * The keeper arrives with `keep: true` and is deliberately left out, so the
- * obvious action is one click. It is still selectable — the engine's suggestion
- * is a suggestion, and the person may disagree.
+ * The default selection: every copy the engine did not pick as keeper, tier 1
+ * only. A tier-2 group is a name-and-size match whose copies can differ in
+ * subtitles or audio, so pre-ticking a guess would lose the only copy carrying
+ * a person's language.
  */
 export function selectionFor(groups: readonly WireDupeGroup[]): Set<string> {
 	const selected = new Set<string>();
@@ -167,11 +136,8 @@ export function selectedBytes(
 // --- copy -------------------------------------------------------------------
 
 /**
- * What the scan covered and what it found — one sentence, no soft numbers.
- *
- * Used as the header summary once a scan exists and as the body of the
- * "no duplicates found" state, so the count a person reads is always the
- * frame's own count.
+ * What the scan covered and what it found — one sentence, from the frame's own
+ * counts, since the same string is the header summary and the empty state.
  */
 export function scanSentence(frame: DupesFrame): string {
 	const files = plural(frame.scannedFiles, 'file');
@@ -182,13 +148,9 @@ export function scanSentence(frame: DupesFrame): string {
 }
 
 /**
- * One reason, and how many files wore it.
- *
- * `unparsed` entries arrive from the engine as `"path — reason"`. Printing them
- * one per row is what made this screen useless on a real drive: an archive of
- * 7 500 videos produced thousands of lines for six distinct reasons, so the
- * person saw a wall and learned nothing. Grouping by the reason turns that wall
- * into a short list of things that actually went wrong.
+ * One reason, and how many files wore it. Printing `unparsed` one per row gave a
+ * wall of thousands of lines for six distinct reasons; grouping is what makes
+ * it readable.
  */
 export interface UnparsedGroup {
 	reason: string;
@@ -201,18 +163,8 @@ export interface UnparsedGroup {
 const EXAMPLES_PER_REASON = 3;
 
 /**
- * Group the engine's `unparsed` lines by their reason.
- *
- * The engine writes `${path} — ${reason}`. **A real filename may contain that
- * separator; the engine's reasons never do** (they are fixed sentences —
- * "no episode number in the filename"). So the LAST separator is the
- * delimiter, and splitting on the first would cut a real path in half:
- * `Master your Pixel 10 Pro camera — My 5 essential tips! [id].webm` is one
- * file on the archive this screen was built for.
- *
- * Residual: a reason that quotes the filename (`"<stem>" is not a show name`)
- * could carry a separator of its own. The wire field is still one string; if
- * that ever bites, it should become `{ path, reason }`.
+ * Group the engine's `unparsed` lines by their reason. Split on the LAST
+ * " — ": a real filename may contain it, an engine reason never does.
  */
 export function groupUnparsed(unparsed: readonly string[]): UnparsedGroup[] {
 	const byReason = new Map<string, { count: number; examples: string[] }>();
@@ -242,17 +194,10 @@ export interface ConfirmFacts {
 }
 
 /**
- * What the confirm sheet shows.
- *
- * The `needsConfirm` FRAME is the source: it is written BEFORE the answer and
- * carries the engine's own path list, so what the sheet names and what moves
- * are the same strings.
- *
- * The fallback exists for one honest reason: a fixture (or a future engine)
- * that can only return counts would otherwise produce a sheet reading "0 B"
- * over a real selection. The engine's numbers win whenever it sends them, and
- * the selection is only ever a *display* fallback — the request still carries
- * keys, never paths.
+ * What the confirm sheet shows, from the `needsConfirm` FRAME — the engine's own
+ * paths, written before the answer, so what the sheet names is what moves. The
+ * selection only stands in when a frame carries no numbers, and for DISPLAY:
+ * the request still carries keys.
  */
 export function confirmFacts(
 	frame: NeedsConfirmFrame,
@@ -282,11 +227,8 @@ function countOf(value: unknown): number {
 
 /**
  * The success answer, or `null` when the engine asked for confirmation instead.
- *
- * `dupes.apply` answers with one of two shapes: the confirm request
- * (`needsConfirm`) or the outcome (`moved`/`refused`/`bytesMoved`). The answer's
- * fields are typed `unknown` on the wire, so each is read defensively — a
- * missing array is zero files, never `NaN` in the copy.
+ * Answer fields are `unknown` on the wire, so each is read defensively and a
+ * missing array is zero files, never `NaN`.
  */
 export function applySummary(answer: AnswerFor<'dupes.apply'>): ApplySummary | null {
 	const record: Record<string, unknown> = { ...answer };

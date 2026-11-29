@@ -1,9 +1,7 @@
 /**
- * The duplicate report's vocabulary.
- *
- * Nothing in this file deletes anything. These are the shapes docs/dedupe.md
- * describes, and the review screen and `--json` render the same objects, so a
- * person and a script are looking at one report.
+ * The duplicate report's vocabulary. Nothing here deletes anything.
+ * These are the shapes docs/dedupe.md describes; the review screen and `--json`
+ * render the same objects, so a person and a script read one report.
  */
 
 /** One file inside a group. */
@@ -27,13 +25,9 @@ export interface DupeMember {
   keep: boolean;
   /**
    * A problem found while examining this file — today only "truncated".
-   *
-   * docs/dedupe.md §6 rule 11: on real data, a Heroes S01 folder looked like a
-   * duplicate of itself, but two files that matched by NAME did not match by
-   * SIZE, and one of them was an 89 MB fragment wearing a 300 MB episode's name.
-   * Deleting the "duplicate" folder the naive way would have kept the fragment
-   * and destroyed the good copy. So truncation is reported as a PROBLEM, and a
-   * truncated file is never eligible to be the keeper.
+   * §6 rule 11: a name match with a mismatched size can be an 89 MB fragment
+   * wearing a 300 MB episode's name, so a truncated file is reported as a
+   * problem and is never eligible to be the keeper.
    */
   suspicious: string | null;
 }
@@ -92,14 +86,9 @@ export interface DupeReport {
   unreadableFiles?: number;
   /**
    * How the scan was performed, so a screen can say when it was slow.
-   *
-   * `via: "glob"` means the Rust scanner was unavailable and the built-in
-   * walker ran — correct, and 40x slower on a FUSE mount. Sweeping that under
-   * the rug would make "the scan took three minutes" look like a product bug
-   * instead of a missing binary.
-   *
-   * Optional ONLY because a hand-built report (a test, a fixture) has no walk
-   * behind it. `scanDuplicates` always fills it in.
+   * `via: "glob"` means the Rust scanner was missing and the built-in walker
+   * ran: correct, and 40x slower on a FUSE mount. Optional only because a
+   * hand-built report has no walk behind it; `scanDuplicates` always fills it.
    */
   io?: ScanIoSummary;
 }

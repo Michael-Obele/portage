@@ -1,9 +1,7 @@
 /**
- * The one-time acknowledgement in front of a pull.
- *
- * The rule these cases protect: a pull deletes the phone copy, so the first one
- * is explained — and the explanation is asked exactly once, because asking every
- * week trains the word out of a person's attention.
+ * The one-time acknowledgement in front of a pull: it deletes the phone copy, so
+ * the first pull is explained — exactly once, because asking every week trains
+ * the word out of a person's attention.
  */
 import { describe, expect, test } from 'bun:test';
 

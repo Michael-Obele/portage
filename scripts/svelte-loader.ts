@@ -1,38 +1,13 @@
 /**
- * The Svelte 5 compiler as a Bun plugin.
- *
- * Svelte 5 needs two different compilers, and the order matters:
- *
- *   - `compileModule()` compiles a `.svelte.ts` (runes in a plain module).
- *     It parses **JavaScript**, not TypeScript, so a file containing
- *     `import { cursor, type CursorOptions }` throws `js_parse_error`.
- *     Hence the Bun.Transpiler step FIRST, then compileModule.
- *
- *   - `compile()` compiles a `.svelte` component. Portage has none (see
- *     docs/tui-impl/01-architecture.md — the renderable tree is the UI), but the
- *     loader supports them so a future component does not need a new build step.
- *
- * Used two ways, and the difference is the entire bug in docs/tui-impl/02:
- *   1. `scripts/preload.ts` calls `Bun.plugin(sveltePlugin)` -> `bun run` and
- *      `bun test` see the loader at runtime.
- *   2. passed to Bun.build() -> the compiled binary.
- *
- * A NOTE ON WHAT DOES **NOT** WORK, because it is in the docs and it is wrong:
- * exporting this plugin as the `default` of a `preload` entry does NOT register
- * it. Verified on Bun 1.4.0: Bun evaluates the preload module (its top-level
- * side effects run) and then never calls `setup()` on the default export, so
- * neither `onResolve` nor `onLoad` ever fires and `$state` survives as a bare
- * identifier. The preload must call `Bun.plugin()` itself. See preload.ts.
+ * Svelte 5 as a Bun plugin: `compileModule` for `.svelte.ts`, `compile` for `.svelte`.
+ * compileModule parses JavaScript, so Bun.Transpiler must strip TypeScript first.
+ * Without it, `$state` survives into the bundle as a bare identifier.
  */
 import type { BunPlugin } from "bun";
 
 /**
- * Where the compiler comes from.
- *
- * A dynamic `import("svelte/compiler")` resolves relative to THIS file, so it
- * only works when the root `node_modules` is present. The desktop app installs
- * its own dependencies and nothing else, so its preload passes a loader that
- * resolves from `apps/desktop` instead — same plugin, different resolution.
+ * `import("svelte/compiler")` resolves from THIS file, so it needs the root
+ * node_modules; the desktop app passes a loader that resolves from `apps/desktop`.
  */
 export type CompilerLoader = () => Promise<{
   compileModule: (code: string, options: Record<string, unknown>) => { js: { code: string } };

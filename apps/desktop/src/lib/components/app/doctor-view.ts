@@ -1,17 +1,7 @@
 /**
- * Doctor — the machine's report card, as values rather than pixels.
- *
- * The engine owns the checks and the wording: `doctor` forwards every prose line
- * it printed as a `log` frame and then one `doctor` frame carrying
- * `{ok, checks[]}`, where each check is `{status, label, value, fix}` and `fix`
- * is a copy-pasteable command or `null`.
- *
- * Two rules this module keeps:
- *
- *  - Severity is SLICED, never re-judged. The engine's `fail` is the only source
- *    of a failure, and a check the engine never ran cannot be shown as passing.
- *  - The default view puts problems first. A report is read to find what is
- *    wrong, and a wall of green is the fastest way to hide the one red line.
+ * Doctor — the machine's report card, as values rather than pixels. The engine
+ * owns the checks and the wording; severity is SLICED, never re-judged, so a
+ * check it never ran cannot read as passing. Problems sort first.
  */
 import { plural } from '#lib/util/format.ts';
 import type { DoctorCheck, DoctorFrame, DoctorStatus } from '#lib/engine/protocol.ts';
@@ -48,11 +38,9 @@ export function passedCount(checks: readonly DoctorCheck[]): number {
 }
 
 /**
- * The checks to render, most urgent first.
- *
- * `problems` keeps `info` too: an `info` row is the engine saying "I could not
- * judge this", and hiding it under a filter called "problems" would be a claim
- * the engine never made.
+ * The checks to render, most urgent first. `problems` keeps `info`: an `info`
+ * row is the engine saying "I could not judge this", and hiding it would be a
+ * claim the engine never made.
  */
 export function visibleChecks(
 	checks: readonly DoctorCheck[],
@@ -112,13 +100,9 @@ export function hasFix(check: DoctorCheck): boolean {
 }
 
 /**
- * True when the fix is something to TYPE, rather than advice to read.
- *
- * The engine writes both: `mkdir -p '/media/node/2TB/.portage/partial'` and
- * "A USB 3 port and cable move about 10x the bytes. Not required." Both belong
- * on the screen, but only the first belongs behind a button called Copy — a
- * clipboard full of prose pasted into a shell is a worse outcome than no
- * button. Multi-line fixes are always treated as snippets.
+ * True when the fix is a command to TYPE rather than advice to read: only the
+ * first earns a Copy button, and prose on the clipboard is worse than none.
+ * Multi-line fixes are always snippets.
  */
 export function fixIsCommand(check: DoctorCheck): boolean {
 	if (!hasFix(check) || check.fix === null) return false;

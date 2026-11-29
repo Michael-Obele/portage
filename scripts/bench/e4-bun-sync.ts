@@ -1,8 +1,6 @@
 /**
- * E4: do Bun's sync() calls succeed on an archive file and directory, and does the
- * flush counter move? The CI-pinned Bun (1.4.4, DV-25) decides the branch. The local
- * Bun runs too, and both runs go in one record. The script deletes only paths it created.
- *
+ * E4: do Bun's sync() calls succeed on an archive file and directory, and does the flush
+ * counter move? The CI-pinned Bun decides the branch; the local Bun runs too.
  * Usage: bun scripts/bench/e4-bun-sync.ts <archive-root>
  */
 import { readFileSync } from "node:fs";

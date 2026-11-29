@@ -1,21 +1,14 @@
 /**
- * The class strings the design document fixes, in one place.
- *
- * shadcn's `sera` style is a template: `rounded-none`, uppercase labels, 14 px
- * body. `design.md` disagrees on all three, so every call site overrides the
- * same way. Repeating the override in twelve files is how one of them ends up
- * different, which is the tell this whole token layer exists to avoid.
+ * The class strings the design document fixes, in one place. shadcn's `sera`
+ * template disagrees on radius, case and size; repeating the override in every
+ * file is how one of them ends up different.
  */
 
 /**
- * A control: one of the two radii, sentence case, 13 px.
- *
- * NO `text-<size>` belongs in here. This string is appended AFTER a variant's
- * own classes, and the class merger reads two `text-*` utilities as a colour
- * conflict: `text-body` silently deleted `text-primary-foreground`, so every
- * primary button rendered its label in the inherited body colour. In dark mode
- * that is near-white on near-white. Size now lives in the Button base, which
- * merges before the variant and therefore cannot win.
+ * A control: one of the two radii, sentence case, normal tracking.
+ * NO `text-<size>` here: this string is appended after a variant's classes, and
+ * the merger drops `text-primary-foreground` as a colour conflict — dark mode
+ * rendered near-white on near-white. Size lives in the Button base.
  */
 export const CONTROL = 'rounded-control normal-case tracking-normal font-medium';
 

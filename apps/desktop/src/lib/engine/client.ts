@@ -1,14 +1,8 @@
 /**
- * The engine transport. THE ONLY MODULE THAT IMPORTS `@tauri-apps/api` — the
- * mock, the state layer and every component talk to `EnginePort`, not to Tauri.
- *
- * Rust is a forwarder: one stdout line becomes an `engine://frame` event
- * verbatim, stderr becomes `engine://stderr`, the child ending becomes
- * `engine://exit`, and `engine_send` writes exactly one line to the child's
- * stdin. There is no request/response channel on the Rust side, so this module
- * owns the correlation: it stamps every command with an `id`, and the matching
- * `answer` frame settles the promise. A command whose answer never comes must
- * produce a sentence, not a spinner forever.
+ * The engine transport. THE ONLY MODULE THAT IMPORTS `@tauri-apps/api` — screens
+ * and state talk to `EnginePort`. Rust only forwards lines, so correlation lives
+ * here: each command carries an `id`, and its `answer` frame settles the promise.
+ * An answer that never comes must produce a sentence, not a spinner.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -122,11 +116,8 @@ interface Pending {
 }
 
 /**
- * True inside the Tauri window, false in a plain browser tab.
- *
- * The distinction matters because `http://localhost:5174` serves the UI with no
- * engine behind it. Every command path has to say that, or the person debugging
- * it sees a dead end.
+ * True inside the Tauri window, false in a plain browser tab: `localhost:5174`
+ * serves the UI with no engine behind it.
  */
 function inDesktopShell(): boolean {
 	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -163,18 +154,16 @@ class TauriEngine implements EnginePort {
 	private subscriptions: EngineSubscriptions | null = null;
 
 	/**
-	 * Register the three listeners. Idempotent on purpose: a second mount
-	 * replaces the handler set rather than registering a duplicate listener,
-	 * which would settle every answer twice.
+	 * Register the three listeners. Idempotent: a second mount replaces the
+	 * handler set instead of settling every answer twice.
 	 */
 	async connect(handlers: EngineHandlers): Promise<EngineSubscriptions> {
 		this.handlers = handlers;
 		if (this.subscriptions) return this.subscriptions;
 
-		// Outside the Tauri shell there is no IPC bridge, and `listen()` fails
-		// deep inside the API with `cannot read 'transformCallback'`. That is an
-		// unreadable error for a state the app can name exactly, and it used to
-		// leave the window on "starting" forever. Say what is true instead.
+		// Inside the shell a missing IPC bridge makes `listen()` fail deep in the
+		// API with `cannot read 'transformCallback'`: an unreadable error for a
+		// state the app can name exactly.
 		if (!inDesktopShell()) throw noShellFailure();
 
 		const unlisten: UnlistenFn[] = await Promise.all([
@@ -272,11 +261,9 @@ class TauriEngine implements EnginePort {
 		try {
 			await invoke('engine_restart');
 		} catch (error) {
-			// `engine_restart` rejects with the Rust side's own sentence, and that
-			// sentence is the only place the reason exists: a sidecar that is not
-			// there, a file busy because a rebuild replaced it, a shell that is
-			// already shutting down. Replacing it with a generic message is how
-			// "the engine could not be restarted" became a dead end.
+			// `engine_restart` rejects with the Rust side's own sentence, the only
+			// place the reason exists: a missing sidecar, a file busy after a
+			// rebuild, a shell already shutting down.
 			throw new EngineFailure(
 				'offline',
 				typeof error === 'string' && error.trim().length > 0

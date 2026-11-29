@@ -1,15 +1,9 @@
 <script lang="ts">
 	/**
-	 * The files, one row each.
-	 *
-	 * The chip sequence is the product's claim made visible: queued → copying →
-	 * verifying → verified. `verifying` is derived locally (the bar is full and
-	 * no `verified` event has arrived) and is not an engine state — it is the
-	 * window in which a person is most likely to pull the cable out, so it is
-	 * named rather than left blank.
-	 *
-	 * A stalled row says its own seconds on the row itself: the number is the
-	 * diagnosis, and putting it behind a click is what makes someone wait.
+	 * The files, one row each: queued → copying → verifying → verified.
+	 * `verifying` is derived locally — the bar is full and no `verified` event has
+	 * arrived — and it is named because that is when a cable gets pulled.
+	 * A stalled row prints its own seconds; the number is the diagnosis.
 	 */
 	import { DASH, formatBytes, truncateMiddle } from '#lib/util/format.ts';
 	import { cn } from '#lib/utils.ts';

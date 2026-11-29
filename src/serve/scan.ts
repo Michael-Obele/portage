@@ -1,19 +1,8 @@
 /**
- * A duplicate scan as a STARTED job, not an awaited one.
+ * A duplicate scan as a started job, not an awaited one.
  *
- * Two things forced this shape:
- *
- *  1. **The engine's command loop is sequential.** While a handler is awaited,
- *     no later line is read, so `dupes.cancel` could never be received. A scan
- *     that runs for minutes therefore LOOKS like a dead app, and a whole-drive
- *     hash used to be killed by the client's own timeout at ten minutes.
- *  2. **A rescan should be cheap.** The walk is the only part that touches the
- *     disk, and the same roots usually mean the same tree, so the last walk is
- *     kept and reused when the person changes the mode or the similarity bar.
- *     `refresh: true` (a fresh Scan press) throws it away.
- *
- * Cancellation is real: the signal reaches the scanner client, which SIGKILLs
- * the child (see `src/dedupe/scanner.ts`). Nothing .await is left running.
+ * The command loop is sequential, so an awaited scan would block `dupes.cancel`;
+ * the work runs detached and the last walk is cached for a cheap mode change.
  */
 import type { WalkOutcome } from "#lib/dedupe/scan-io.ts";
 
@@ -128,11 +117,8 @@ export class DupeScanController {
   }
 
   /**
-   * Remember a walk, unless the drive changed while it was running.
-   *
-   * `invalidate()` cannot cancel work already in flight, so the guard has to be
-   * at the store: a walk that straddled a move or a restore would otherwise be
-   * cached and reused by the next `refresh:false` compare.
+   * `invalidate()` cannot cancel work in flight, so guard at the store: a walk
+   * that straddled a move would otherwise be reused by the next compare.
    */
   rememberWalk(rootsKey: string, outcome: WalkOutcome, generation = this.generation): void {
     if (generation !== this.generation) return;

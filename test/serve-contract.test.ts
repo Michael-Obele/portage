@@ -1,23 +1,8 @@
 /**
- * The wire contract between `portage serve` and the desktop app.
- *
- * The app mirrors this protocol by hand
- * (`apps/desktop/src/lib/engine/protocol.ts`) because the engine is a separate
- * binary it spawns, not an import. A mirror that drifts is not a documentation
- * problem — it is a crash. The app read `answer.sources.userPath` out of
- * `config.get`, whose answer is a key COUNT, and threw
- * `undefined is not an object (evaluating 'sources.userPath')` the first time a
- * real destination was picked. Nothing caught it because the fixture answered
- * with the frame's payload instead of the engine's.
- *
- * So the app's `ANSWER_KEYS` table is the contract, and this file holds the
- * ENGINE to it, in three ways:
- *
- *  1. every command the engine accepts has a declared answer shape;
- *  2. the engine's real answers have exactly those keys; and
- *  3. a command's payload FRAME is written BEFORE its answer — the ordering the
- *     app's `loadConfig`/`loadVolumes`/`loadDevices` rely on when they read the
- *     frame's result from state instead of the answer.
+ * The wire contract between `portage serve` and the desktop app, whose
+ * `apps/desktop/src/lib/engine/protocol.ts` mirrors it by hand; a drifted mirror crashes.
+ * The app's `ANSWER_KEYS` table is the contract: every command declares an answer shape,
+ * real answers carry exactly those keys, and the payload FRAME precedes its answer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";

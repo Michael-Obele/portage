@@ -2,14 +2,8 @@
 	/**
 	 * The numbers that decide whether to act, aligned so they can be compared.
 	 *
-	 * A sentence ("10 files to move · 3.9 GB · 5 skipped") cannot be scanned down
-	 * a column, and on a screen whose whole job is a size decision, scanning is
-	 * the job.
-	 *
-	 * No card, no radius, no box: hairline dividers and proximity do the
-	 * grouping. Boxes inside boxes is the tell this component exists to remove.
-	 * Padding is owned by the parent (`px-6` on the page), so the first label
-	 * lines up with the page title instead of floating in from the edge.
+	 * No card, no radius: hairline dividers and proximity group them. The parent
+	 * owns the padding (`px-6`), so the first label lines up with the page title.
 	 */
 	import { cn } from '#lib/utils.ts';
 

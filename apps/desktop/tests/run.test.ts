@@ -1,9 +1,7 @@
 /**
  * The reducers are the app's honesty boundary: every number a screen shows came
- * out of a frame, and these tests are what keeps that true.
- *
- * Deliberately imports nothing that needs a Svelte compiler — a reducer that
- * reaches for a rune is the failure this file exists to catch.
+ * out of a frame, and a reducer that reaches for a rune is the failure this file
+ * catches.
  */
 import { describe, expect, test } from "bun:test";
 

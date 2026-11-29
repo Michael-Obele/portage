@@ -1,10 +1,7 @@
 /**
- * Scan exclusion on the archive drive: an Android/data path is left out of a
- * dupes scan, and a MyAndroid/data path with the same tail is kept (R3.3).
- *
- * The fixtures are identical pairs, so both members of a pair land in one
- * duplicate group. A pair under Android/data must not appear in any group.
- *
+ * Scan exclusion (R3.3): an Android/data path is left out of a dupes scan, while a
+ * MyAndroid/data path with the same tail is kept. Fixtures are identical pairs, so both
+ * members land in one group and an excluded pair must appear in none.
  * Usage: bun scripts/bench/exercise-scan.ts <archive-root>
  */
 import { existsSync } from "node:fs";

@@ -1,12 +1,7 @@
 /**
- * Paths — `bun:path` plus the one thing it cannot do.
- *
- * `bun:path` is the first-party module and faster than `node:path`, so all
- * plain path work goes through it. What it has no concept of is NTFS: the
- * drive is **case-insensitive**, so `Frieren 07.mkv` and `frieren 07.mkv` are
- * one file on the disk and two different strings to us. Every journal row
- * therefore stores both `path` (original case, what the user sees) and
- * `path_norm` (lowercased, used for every comparison and lookup).
+ * Path helpers, plus the one thing the stdlib cannot do: the drive is NTFS and
+ * hence **case-insensitive**, so every journal row stores both `path` (what the
+ * user sees) and `path_norm` (lowercased, used for every comparison and lookup).
  */
 
 import {
@@ -31,18 +26,10 @@ export function dirname(p: string): string {
 }
 
 /**
- * File names that exist to tell Android "this folder is not media".
- *
- * `.nomedia` is a 0-byte marker; `.DS_Store`, `Thumbs.db`, `desktop.ini` and
- * `.directory` are the same class of thing on other platforms. None of them is
- * content, and none of them belongs on the archive.
- *
- * `src/scan/classify()` has a `.nomedia` branch, but it tests
- * `extname(path) === ".nomedia"` — and `extname(".nomedia")` is `""`, because a
- * leading dot marks a hidden file rather than an extension. That branch is
- * unreachable, so the predicate lives here instead, where both the serve seam
- * and the run pipeline can share one answer. `src/scan` is a frozen acceptance
- * surface, which is why the fix is not there.
+ * Folder markers that are not media (`.nomedia`, `.DS_Store`, …). `src/scan` is a
+ * frozen acceptance surface and its `.nomedia` branch tests `extname(path)`,
+ * which is `""` for a leading-dot name so it is unreachable; the predicate lives
+ * here where the serve seam and the run pipeline share one answer.
  */
 const MARKER_FILES = [
   ".nomedia",
@@ -63,11 +50,9 @@ export function extname(p: string): string {
 }
 
 /**
- * Resolve `rel` under `root` and refuse anything that escapes it.
- *
- * This is the guard that makes "never delete outside dest_root" enforceable
- * rather than aspirational: a `..` in the path or a symlink pointing outward
- * aborts before a single byte moves.
+ * Resolve `rel` under `root`, refusing anything that escapes — the guard that
+ * makes "never delete outside dest_root" enforceable: a `..` or an outward
+ * symlink returns null before a byte moves.
  */
 export function resolveInside(root: string, rel: string): string | null {
   if (rel.includes("\0")) return null;
@@ -101,14 +86,10 @@ export function truncateMiddle(s: string, max: number): string {
 }
 
 /**
- * A LOCAL calendar day as `YYYY-MM-DD`.
- *
- * NOT `toISOString().slice(0, 10)`, which is the UTC day. This machine runs at
- * UTC+1, so a file moved to the trash at 00:30 local was filed under YESTERDAY —
- * and the trash folder is a date a person recognises.
- *
- * Mirrored in `apps/desktop/src/lib/util/relative-time.ts`: the desktop is a
- * separate SvelteKit app and cannot import from here. Keep the two identical.
+ * A LOCAL calendar day as `YYYY-MM-DD` — not `toISOString().slice(0, 10)`, which
+ * is the UTC day and files a 00:30 local move under yesterday. Mirrored in
+ * `apps/desktop/src/lib/util/relative-time.ts` (a separate app that cannot import
+ * from here); keep the two identical.
  */
 export function localDayKey(date: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");

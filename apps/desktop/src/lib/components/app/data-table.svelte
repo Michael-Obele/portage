@@ -11,16 +11,9 @@
 
 <script lang="ts" generics="T">
 	/**
-	 * The table every dense screen is built on.
-	 *
-	 * It owns the four things a screen must not get wrong and would, four times
-	 * over: real table semantics with `<th scope>` and a caption, a sticky
-	 * header, keyboard-navigable rows, and the difference between "nothing here"
-	 * and "nothing matches the filter".
-	 *
-	 * The caller renders the cells, because a cell is screen-specific. The
-	 * caller does not render the row element, because that is where the
-	 * accessibility and the navigation live.
+	 * The table every dense screen is built on: `<th scope>`, a caption, a sticky
+	 * header, keyboard rows, and "nothing here" told apart from "nothing matches".
+	 * The caller renders cells; the row element stays here, with the a11y and keys.
 	 */
 	import type { Snippet } from 'svelte';
 	import { cn } from '#lib/utils.ts';
@@ -67,19 +60,9 @@
 	} = $props();
 
 	/**
-	 * Arrow keys move between rows without leaving the table, Home and End jump
-	 * to the ends. Enter and Space activate, and only when the screen gave the
-	 * table something to activate.
-	 */
-	/**
-	 * Arrow keys move between rows without leaving the table, Home and End jump
-	 * to the ends, and Enter or Space activate. All of it moves FOCUS, not this
-	 * component's own idea of a cursor: the browser's focus is the state, so a
-	 * screen reader and the visual caret never disagree.
-	 *
-	 * One row is tabbable, and it is the selected one — a 2 000-file plan would
-	 * otherwise cost 2 000 presses of Tab to walk past. `tabindex="-1"` rows still
-	 * take programmatic focus, so the arrows work the moment the table is entered.
+	 * Arrows, Home/End and Enter/Space move FOCUS, not a private cursor, so the
+	 * visual caret and a screen reader never disagree. Only the selected row is
+	 * tabbable — a 2 000-file plan would otherwise cost 2 000 Tab presses.
 	 */
 	const rovingIndex = $derived.by(() => {
 		if (selectedKey === null) return 0;
@@ -130,18 +113,10 @@
 </script>
 
 <div class={cn('relative flex min-h-0 flex-col', fill && 'flex-1')}>
-	<!-- shadcn's ScrollArea, not `overflow-auto`. A native scrollbar on a desktop
-	     shell is a grey slab that reads as a browser, and this table is the one
-	     surface a person stares at for minutes at a time.
-
-	 `className` lands on the SCROLL BOX, not on this wrapper: callers use it
-	 for the height cap (`max-h-[62dvh]`), and the viewport inherits that cap.
-	 A cap on this wrapper would size nothing, because the wrapper is a flex
-	 column whose child only fills a definite height.
-
-	 With `fill` the wrapper grows into its parent instead, and the scroll box
-	 takes that whole height — the same rule, read the other way round: the
-	 box is only scrollable because the height above it is definite. -->
+	<!-- shadcn's ScrollArea, not `overflow-auto`: a native scrollbar reads as a
+	     browser. `className` lands on the SCROLL BOX so callers can pass the
+	     height cap; a cap on this wrapper would size nothing. With `fill` the
+	     wrapper grows instead and the box takes that height. -->
 	<ScrollArea
 		orientation="both"
 		type="auto"

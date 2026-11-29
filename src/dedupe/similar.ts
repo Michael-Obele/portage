@@ -1,19 +1,8 @@
 /**
  * Name-only duplicate leads: the check that reads no file content.
- *
- * A whole-drive byte scan hashes 1.3 TB and runs for hours. This asks a
- * different question that a walk can already answer in seconds: do two files
- * have the same, or a very similar, name — and, optionally, the same size too.
- *
- * ⚠ A NAME MATCH IS A LEAD, NOT PROOF. Two files can share a name and differ in
- * content; two files can differ in name and be identical. So a name group is
- * never ticked by default, and the move sheet says no bytes were compared.
- *
- * ⚠ THE EPISODE GUARD IS NOT OPTIONAL. `Show.S01E01.mkv` and `Show.S01E02.mkv`
- * score above 0.9 on any string metric, so a naive similarity bar would group an
- * entire season as "duplicates". Two names that BOTH parse to an episode may
- * only group when the episode is the same. Fuzzy similarity is therefore applied
- * to names that do not both parse, and to one episode of one show.
+ * A name match is a LEAD, not proof, so a name group is never ticked by default.
+ * The episode guard is not optional: `S01E01` and `S01E02` score above 0.9 on
+ * any string metric, so they group only when the episode is the same.
  */
 import {
   episodeKey,
@@ -39,13 +28,10 @@ export const MATCH_THRESHOLD: Record<MatchLevel, number> = {
 };
 
 /**
- * How many fuzzy name pairs one scan will evaluate.
- *
- * Exact names are found with a map and are always complete. Fuzzy comparison is
- * quadratic inside a bucket, so it runs on a budget: on a pathological drive
- * (thousands of files sharing two leading words) the scan stays seconds, and
- * `compared` in the report says how much was actually looked at. A silent stop
- * would be a lie; this is a counted one.
+ * How many fuzzy name pairs one scan will evaluate. Exact names are found with a
+ * map and are always complete; fuzzy comparison is quadratic inside a bucket, so
+ * it runs on a budget and `compared` reports how much was looked at, because a
+ * silent stop would be a lie.
  */
 export const FUZZY_PAIR_BUDGET = 500_000;
 
@@ -71,11 +57,9 @@ export function stripCopySuffix(stem: string): string {
 }
 
 /**
- * The matching form of a filename.
- *
- * Reuses `fingerprint` (case, accents, punctuation, stopwords) and then drops
- * release vocabulary, so `Show.Name.1080p.x265-GRP` and `Show Name 720p` reduce
- * to the same string while a title's own digits survive.
+ * The matching form of a filename: `fingerprint`, then release vocabulary gone,
+ * so `Show.Name.1080p.x265-GRP` and `Show Name 720p` reduce to one string while
+ * a title's own digits survive.
  */
 export function normaliseName(name: string): string {
   const stem = stripCopySuffix(stemOf(baseName(name)));
@@ -86,14 +70,10 @@ export function normaliseName(name: string): string {
 }
 
 /**
- * The bucket a name is compared in.
- *
- * Four characters of the first word plus the second word. A WHOLE first word
- * would put `Inception 2010` and a typo `Inceptoin 2010` in different buckets,
- * so the one pair a loose level exists to catch would never be compared. Four
- * letters is the compromise: still small buckets, still meets its typo.
- *
- * Pure numbers are skipped so `10 Things...` does not bucket on `10`.
+ * The bucket a name is compared in: four characters of the first word plus the
+ * second, so a typo in the first word (`Inceptoin`) still meets `Inception`.
+ * A whole first word would separate them; pure numbers are skipped so
+ * `10 Things...` does not bucket on `10`.
  */
 export function blockingKey(normalised: string): string {
   if (normalised === "") return "";
@@ -151,14 +131,10 @@ export interface PairVerdict {
 }
 
 /**
- * Whether two names are a lead, and why.
- *
- * Returns `null` for "not a match" rather than `{match:false}` so a caller
- * cannot accidentally treat a rejection as a zero-scored match.
- *
- * The gates run cheapest first: size, then the episode guard, then length, then
- * the edit-distance similarity. On a real archive the first two reject almost
- * everything, which is what keeps a whole-drive scan in seconds.
+ * Whether two names are a lead, and why. Returns `null` for "not a match"
+ * rather than `{match:false}`, so a caller cannot treat a rejection as a
+ * zero-scored match. The gates run cheapest first: size, the episode guard,
+ * length, then edit-distance, and the first two reject almost everything.
  */
 export function classifyPair(
   a: NameFacts,
@@ -197,16 +173,12 @@ export function classifyPair(
     return null;
   }
 
-  // A differing NUMBER is a different thing. `titlesMatch` learned this the hard
-  // way (`Season 2` vs `Season 3`); the same rule belongs here, because a year
-  // or a part number is a one-character difference any similarity bar calls a
-  // match. `Holiday 2023` and `Holiday 2024` are not duplicates.
+  // A differing NUMBER is a different thing (`Season 2` vs `Season 3`, or a
+  // year): a one-character difference any similarity bar would call a match.
   if (digitsOf(a.normalised) !== digitsOf(b.normalised)) return null;
 
-  // A trailing release tag (`...-GRP`) is not part of the name. When the shorter
-  // name is entirely contained in the longer one and the longer adds at most two
-  // words, that is the same file under a different tag, not a near miss. Two
-  // words is the limit so `Show` vs `Show Live` cannot ride on one word alone.
+  // A trailing release tag (`...-GRP`) is not part of the name, so a shorter
+  // name contained in a longer one that adds at most two words is the same file.
   const wordsA = a.normalised.split(" ");
   const wordsB = b.normalised.split(" ");
   const [small, big] = wordsA.length <= wordsB.length ? [wordsA, wordsB] : [wordsB, wordsA];
@@ -268,16 +240,10 @@ function groupBy(items: readonly number[], key: (index: number) => string): numb
 }
 
 /**
- * The identity two files must share to be "the same name".
- *
- * A normalised name alone is NOT identity: release noise is stripped, so
- * `[Sub]` and `[Dual]` collapse to one string while being different files. The
- * episode, where its season came from, the audio variant and the region are all
- * part of it, plus the size when the mode asks for it.
- *
- * Using one key (rather than a pairwise check) keeps the exact path O(n) while
- * applying the same guards as the fuzzy path — the hole that let a differing
- * audio track be offered for deletion.
+ * The identity two files must share to be "the same name". A normalised name
+ * alone is not identity: release noise is stripped, so `[Sub]` and `[Dual]`
+ * collapse to one string. Episode, season source, variant, region and (in
+ * `name-and-size`) size are all part of it; one key keeps the exact path O(n).
  */
 export function exactKey(fact: NameFacts, mode: NameMode): string {
   const parts = [fact.normalised];
@@ -316,13 +282,10 @@ function makeUnion(count: number) {
 }
 
 /**
- * Find groups whose names are the same, or similar within `level`.
- *
- * Exact names are collected with a map, so true duplicates are always complete
- * whatever the drive looks like. Fuzzy comparison then runs BETWEEN distinct
- * names in a bucket, on a budget — a whole season of one show is thousands of
- * files but only a handful of distinct names, which is exactly the shape that
- * keeps this honest and fast.
+ * Find groups whose names are the same, or similar within `level`. Exact names
+ * are collected with a map, so true duplicates are complete whatever the drive
+ * looks like. Fuzzy comparison then runs between distinct names in a bucket, on
+ * a budget: a season is thousands of files but only a handful of distinct names.
  */
 export function findSimilarNames(
   candidates: readonly Candidate[],
@@ -368,10 +331,9 @@ export function findSimilarNames(
 
   for (const byName of buckets.values()) {
     if (opts.signal?.aborted) throw new Error("the scan was cancelled");
-    // Exact duplicates first: cheap, O(n), and the common case.
-    //
-    // Grouped by the full IDENTITY, not the bare name, so the exact path obeys
-    // the episode/variant/region guards as well as the size gate.
+    // Exact duplicates first: cheap, O(n), and common. Grouped by the full
+    // identity, not the bare name, so this path obeys the episode/variant/region
+    // guards and the size gate.
     for (const same of groupBy([...byName.values()].flat(), (index) =>
       exactKey(facts[index] as NameFacts, opts.mode),
     )) {

@@ -1,11 +1,7 @@
 /**
- * Solve for the OKLCH lightness that hits a contrast target.
- *
- * Guessing new token values is how a palette drifts. This binary-searches L at a
- * fixed chroma and hue, so every replacement in `layout.css` is the *minimum*
- * change that reaches the target and no further.
- *
- * Run: `bun run scripts/solve.ts`
+ * Solve for the OKLCH lightness that hits a contrast target: binary-search L at
+ * fixed chroma and hue, so each replacement in `layout.css` is the minimum change
+ * that reaches it. Run: `bun run scripts/solve.ts`.
  */
 import { readFileSync } from 'node:fs';
 

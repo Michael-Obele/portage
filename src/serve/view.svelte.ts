@@ -1,28 +1,12 @@
 /**
- * The runes state the screens read — the single source of truth for the view.
+ * The runes state the screens read: the engine writes into `view`, the bridge reads.
  *
- * THE ENGINE WRITES INTO `view`; THE BRIDGE READS IT. Nothing else writes.
- *
- * Why `.svelte.ts`: Svelte 5 compiles runes only in files whose name carries the
- * `.svelte.` infix, because the compiler needs to know the module is allowed to
- * contain them. See scripts/svelte-loader.ts.
- *
- * The types below mirror the engine's own vocabulary exactly, because the TUI is
- * a VIEW:
- *   Candidate   (src/scan/scan.ts)   -> what the phone has
- *   PlannedFile (src/plan/plan.ts)  -> where it is going
- *   FileEvent   (src/xfer/engine.ts) -> the transitions as they happen
- *   EngineSummary (engine.ts)       -> the end-of-run totals
- * Nothing here invents a number the engine does not already emit; where the
- * engine emits nothing live (there is no onOverall — see sink.ts), we derive it
- * and say so.
+ * `.svelte.ts` is required for runes to compile (scripts/svelte-loader.ts). Types
+ * mirror the engine's vocabulary; nothing here invents a number it does not emit.
  */
 
-// --- ETA honesty ------------------------------------------------------------
-//
-// docs/tui.md §5. These are not style, they are the specification:
-// an ETA built on 200 ms of data is a lie, so before we have 3 samples AND
-// 30 MB moved we render `—` and emit `eta_seconds: null`.
+// ETA honesty, docs/tui.md §5: before ETA_MIN_SAMPLES and ETA_MIN_BYTES we render
+// `—` and emit `eta_seconds: null`, because an ETA off 200 ms of data is a lie.
 export const ETA_MIN_SAMPLES = 3;
 export const ETA_MIN_BYTES = 30_000_000;
 /** EWMA alpha. High enough to react to a dying cable, low enough not to twitch. */
@@ -95,13 +79,8 @@ export interface LogEntry {
   msg: string;
 }
 
-// The view holds the ENGINE's objects, not a copy of them: a hand-written mirror
-// here drifted once already and lost fields the screens exist to show.
-//
-// This is the WIRE's run model now — the TUI that first owned it is gone, and
-// the fields that only it used (selection, scroll, filter, the confirm gate, the
-// duplicate-review stack) went with it. `screen` stays because it is still part
-// of the `state` frame the desktop receives.
+// The view holds the engine's objects, not a hand-written mirror: a mirror here
+// once drifted and lost fields the screens exist to show.
 
 export const view = $state({
   screen: "dashboard" as ScreenName,

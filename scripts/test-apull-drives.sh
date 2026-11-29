@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-#
-# Tests for apull.sh's drive awareness (--drives / --devices).
-#
-#   ./scripts/test-apull-drives.sh
-#
-# Needs no phone and no adb: that is the point. Part 1 unit-tests the pure
-# filters and the lsblk parser against fixtures; Part 2 proves `--drives` and
-# `--devices` still run on a machine with no adb at all, which is the bug the
-# change fixed (the adb precondition used to fire before the listing).
+# Tests apull.sh's drive listing (--drives / --devices) with no phone and no adb: the
+# adb precondition must not fire before the listing.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."

@@ -1,10 +1,7 @@
 /**
- * Name-only duplicate leads.
- *
- * The test that matters most is `different episodes of one show never group`:
- * every string metric agrees that `S01E01` and `S01E02` are 90% similar, so a
- * naive name scan turns one season into one giant "duplicate" group. The episode
- * guard is the whole reason this module is safe, and it is asserted first.
+ * Name-only duplicate leads. Every string metric calls `S01E01` and `S01E02` 90% similar,
+ * so the episode guard is what stops a season becoming one giant "duplicate" group — it
+ * is asserted first.
  */
 import { describe, expect, test } from "bun:test";
 

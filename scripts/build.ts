@@ -1,19 +1,7 @@
 /**
- * The build. `bun run build` produces dist/portage.
- *
- * This file exists for exactly one reason: the CLI form of the build silently
- * produces a broken binary.
- *
- *   bun build --compile --outfile dist/portage src/tui/main.svelte.ts
- *   -> prints a normal build summary, exits 0, writes a binary
- *   -> the binary dies on startup with "ReferenceError: $state is not defined"
- *
- * Cause: `bun build` from the CLI ignores bunfig.toml's `preload`, so the
- * `.svelte.ts` loader never runs and `$state` survives into the bundle as a bare
- * identifier. `bun run` DOES honour the preload, which is exactly why
- * development works and the build does not. Only running the binary catches it.
- *
- * The Bun.build JS API takes plugins explicitly, so the loader always runs.
+ * `bun run build` -> dist/portage. The CLI `bun build` ignores bunfig's `preload`,
+ * so it emits a binary that dies with `ReferenceError: $state is not defined`;
+ * the Bun.build API takes the plugin explicitly. Run the binary to catch it.
  */
 import { sveltePlugin } from "./svelte-loader.ts";
 

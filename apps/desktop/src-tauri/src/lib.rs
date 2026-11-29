@@ -1,7 +1,6 @@
 //! The desktop shell: a window, one child process, and the lines between them.
-//!
-//! Nothing about a file, a device, a config or a delete lives in this crate.
-//! Every rule the engine enforces stays in the engine (D27, D28).
+//! Nothing about a file, a device, a config or a delete lives here — every rule
+//! the engine enforces stays in the engine (D27, D28).
 
 mod engine;
 
@@ -22,10 +21,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
 
-    // Development only: an in-process bridge that the `mcp-server-tauri` MCP
-    // talks to over loopback, so an agent can read the running app's screenshots,
-    // DOM, console and IPC instead of a screenshot taken by hand. Bound to
-    // 127.0.0.1 (the default is all interfaces) and never registered in a release.
+    // Development only: an in-process bridge for the `mcp-server-tauri` MCP over
+    // loopback, so an agent can read the running app's DOM, console and IPC.
+    // Bound to 127.0.0.1, and never registered in a release.
     #[cfg(debug_assertions)]
     let builder = builder.plugin(
         tauri_plugin_mcp_bridge::Builder::new()

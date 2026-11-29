@@ -1,14 +1,7 @@
 /**
- * One small file over adb through the changed copy path, with the phone copy kept.
- *
- * Needs the phone. The script refuses to start when adb lists no device. It never
- * deletes on the phone: pull.start runs in "keep" mode, so no phone copy is removed
- * (R7.7, Notes N11).
- *
- * Usage: bun scripts/bench/exercise-phone.ts <archive-root> <show-name-on-phone>
- *        bun scripts/bench/exercise-phone.ts <archive-root> <show-name-on-phone> --from-run <id>
- *
- * --from-run writes the record for a run that already finished, without pulling again.
+ * One small file over adb through the copy path, keeping the phone copy (R7.7): the
+ * script refuses to start when adb lists no device, and never deletes on the phone.
+ * Usage: bun scripts/bench/exercise-phone.ts <archive-root> <show-name-on-phone> [--from-run <id>]
  */
 import { join } from "node:path";
 import { Database } from "bun:sqlite";

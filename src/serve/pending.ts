@@ -1,19 +1,8 @@
 /**
- * The pending-action register: the safety spine, made concrete.
+ * The pending-action register: opaque keys the engine maps back to paths.
  *
- * THE RULE (architecture.md, D29): a path that will be deleted or moved NEVER
- * arrives from the caller. The engine issues opaque KEYS in its own result, and
- * only the engine can map a key back to a path — a path it already holds here.
- *
- * Consequences, all of them deliberate:
- *   - a buggy or compromised renderer cannot construct a delete set;
- *   - a selection that outlives its scan fails closed instead of moving a file
- *     the person never saw (hence the expiry);
- *   - the confirm sheet's paths and the paths acted on are the SAME strings,
- *     because both come from this record.
- *
- * Exported so a test can inspect the register directly, and so the register can
- * be injected rather than reachable only through a live scan.
+ * A path to delete or move never comes from the caller (architecture.md, D29), so
+ * a buggy renderer cannot build a delete set and a stale selection fails closed.
  */
 import type { DupeReport } from "#lib/dedupe/types.ts";
 import type { TrashDay } from "#lib/dedupe/trash.ts";
@@ -45,11 +34,8 @@ export interface PendingEntry {
   /** The engine object the purge keys came from. */
   plan?: PurgePlan;
   /**
-   * The trash reading an empty call was issued against.
-   *
-   * Held here for the same reason a scan is: `trash.empty` must act on the day
-   * folders the engine itself listed, not on a path the caller typed, and it must
-   * refuse a folder that appeared after the person looked.
+   * The trash reading an empty call was issued against: `trash.empty` acts on the
+   * day folders the engine listed, and refuses one that appeared after the look.
    */
   trashDays?: TrashDay[];
   /** Files sitting directly in the trash root — outside any day folder. */
@@ -69,12 +55,8 @@ export class PendingRegister {
   ) {}
 
   /**
-   * Issue a fresh id for a new record, or use `id` when the caller already
-   * published one.
-   *
-   * A backgrounded scan must answer with its id BEFORE the work finishes, so
-   * the same id is carried from the start answer to the pending record. The id
-   * is still opaque: it is not a path.
+   * A backgrounded scan answers with its id before the work finishes, so the
+   * start answer and the pending record must share it. The id is not a path.
    */
   insert(draft: PendingDraft, id?: string): PendingEntry {
     const createdAt = this.now();
@@ -93,12 +75,8 @@ export class PendingRegister {
   }
 
   /**
-   * Drop ONE record.
-   *
-   * Never `clear()`. Emptying the trash used to wipe the whole register, which
-   * also killed the duplicate scan the person was still working through — the
-   * second pass over Duplicates then failed with "that duplicate scan is not
-   * available any more".
+   * Drop one record, never `clear()`: emptying the trash must not kill the
+   * duplicate scan the person is still working through.
    */
   delete(id: string): boolean {
     return this.entries.delete(id);

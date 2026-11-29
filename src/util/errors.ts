@@ -1,15 +1,6 @@
 /**
- * Typed errors and the exit-code contract.
- *
- * Scripts branch on these codes, so they are part of the public interface and
- * must not drift. Each code answers one question a caller actually asks:
- *
- *   0  success
- *   1  usage or config error        — "I typed it wrong"
- *   2  precondition failed          — "no device / no drive"
- *   3  transfer failure             — "some files failed"
- *   4  verification failure         — "nothing was deleted, treat the destination as suspect"
- *   5  interrupted                  — "stopped on a signal, re-run to resume"
+ * Typed errors and the exit-code contract. Scripts branch on `ExitCode`, so the
+ * numbers are public and must not drift.
  */
 
 export const ExitCode = {

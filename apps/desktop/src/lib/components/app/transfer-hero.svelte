@@ -1,16 +1,9 @@
 <script lang="ts">
 	/**
-	 * The run's headline: how far along, how fast, and how long.
-	 *
-	 * Every number is copied from the frame. Nothing here divides bytes by a
-	 * UI clock, and "Time left" is `formatDuration(overall.etaSeconds)`, which
-	 * draws `—` until the engine will vouch for a figure. The label carries the
-	 * "left"; repeating it in the value ("ETA 3 min 42 s") said it twice.
-	 *
-	 * The two rates are deliberately two numbers with two names. "Speed" is not
-	 * a word this screen uses: an instant rate and a run average differ by a
-	 * factor of two on a bad cable, and collapsing them into one reading is the
-	 * mistake that makes a person trust a transfer that is failing.
+	 * The run's headline: how far along, how fast, how long.
+	 * Every number is copied from the frame, and "Time left" draws `—` until the
+	 * engine vouches for one. Instant rate and run average stay two named numbers:
+	 * they differ by a factor of two on a bad cable.
 	 */
 	import type { Overall } from '#lib/engine/protocol.ts';
     import { formatBytes, formatDuration, formatRate } from '#lib/util/format.ts';

@@ -1,13 +1,6 @@
-//! The engine bridge: one child process, three events, three commands.
-//!
-//! Rust owns the process and the pipes, and nothing else. It never calls adb,
-//! never opens the database, never reads the config, and never interprets a
-//! frame beyond its top-level `type`. See `docs/plans/2026-11-08-desktop-app/
-//! architecture.md`, "Why stdio and not a socket" and "Rust's job, exactly".
-//!
-//! One protocol in, one protocol out: a stdout line becomes `engine://frame`
-//! verbatim, a stderr line becomes `engine://stderr`, the exit becomes
-//! `engine://exit`. `engine_send` writes exactly one line to the child's stdin.
+//! The engine bridge: one child process, three events, three commands. Rust owns
+//! the process and the pipes, nothing else: no adb, no database, no config.
+//! See `docs/plans/2026-11-08-desktop-app/architecture.md`, "Rust's job, exactly".
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -79,11 +72,8 @@ fn log_path() -> Option<PathBuf> {
     Some(dir.join("desktop.log"))
 }
 
-/// Every frame type the engine can write.
-///
-/// The buffer is keyed by `&'static str` so no String is leaked per frame, which
-/// means a parsed `type` is mapped onto this table. Anything not listed is
-/// forwarded but not remembered.
+/// Every frame type the engine can write: keyed by `&'static str` so no String is
+/// leaked per frame. Anything not listed is forwarded but not remembered.
 const FRAME_TYPES: [&str; 18] = [
     "ready",
     "notice",
@@ -105,8 +95,7 @@ const FRAME_TYPES: [&str; 18] = [
     "bye",
 ];
 
-/// Remembers `line` as the last frame of its type when that type is one of the 18 known types (R5.3, R5.4).
-/// Leaves `last` unchanged for any other input. Reads only the top-level `type` (R5.2).
+/// Remember `line` as the last frame of its type, for the types in `FRAME_TYPES`.
 fn remember_frame(last: &mut HashMap<&'static str, Box<RawValue>>, line: &str) {
     let Ok(raw) = serde_json::from_str::<Box<RawValue>>(line) else {
         return;
@@ -358,11 +347,9 @@ fn on_terminated(app: &AppHandle, code: Option<i32>) {
     }
 }
 
-/// One restart after a short backoff, on a plain thread: a single 500 ms delay
-/// is not worth pulling an async timer into this crate.
-///
-/// A manual `engine_restart` landing inside this window is harmless: whichever
-/// start wins supersedes the other, and the engine still ends up running.
+/// One restart after a short backoff, on a plain thread: a single 500 ms delay is
+/// not worth an async timer. A manual `engine_restart` in this window is
+/// harmless: whichever start wins supersedes the other.
 fn restart_later(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(RESTART_BACKOFF);

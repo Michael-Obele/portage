@@ -1,9 +1,7 @@
 /**
- * `format.ts` is the app's only number renderer, so these assertions ARE the
- * copy rules from `design.md`: units are never dropped and a number is never
- * rounded to a lie.
- *
- * Deliberately imports nothing that needs a Svelte compiler.
+ * `format.ts` is the app's only number renderer, so these assertions are the
+ * copy rules from `design.md`: units are never dropped and no number is rounded
+ * into a lie.
  */
 import { describe, expect, test } from "bun:test";
 

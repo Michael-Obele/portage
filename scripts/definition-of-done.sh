@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Runs every check AGENTS.md's definition of done names, in order, and writes the
-# evidence to bench/results/<date>-definition-of-done.txt. Exits non-zero when any
-# step fails. Every step runs even after a failure, so the file shows them all.
+# Runs every step AGENTS.md's definition of done names, even after a failure, into
+# bench/results/<date>-definition-of-done.txt. Non-zero if any step failed.
 set -uo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,6 +39,7 @@ step() {
 
 step "engine typecheck" "" bun run typecheck
 step "engine tests" "" bun run test
+step "comment bloat" "" bun run comments
 step "desktop svelte-check" "apps/desktop" bun run check
 step "desktop tests" "apps/desktop" bun run test
 step "desktop a11y contrast" "apps/desktop" bun run a11y

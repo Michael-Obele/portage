@@ -1,13 +1,7 @@
 /**
- * The Duplicates screen's rules: what arrives selected, what the footer counts,
- * and what the confirm sheet is allowed to claim.
- *
- * These are the assertions that keep the screen honest, so they are written
- * against the wire shapes rather than against the components: a key is the only
- * thing that may travel back, the default selection is every non-keeper, and the
- * report's own numbers are what a person reads.
- *
- * Deliberately imports nothing that needs a Svelte compiler.
+ * The Duplicates screen's rules, written against the wire shapes: only a key may
+ * travel back, the default selection is every non-keeper, and the footer counts
+ * the report's own numbers.
  */
 import { describe, expect, test } from 'bun:test';
 

@@ -17,10 +17,8 @@ import type { SpawnFn } from "../src/util/spawn.ts";
 
 /**
  * Shape matches `lsblk --json --output NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,TRAN,TYPE`.
- *
- * The partitions deliberately carry `rm: false, tran: ""` — which is what real
- * lsblk prints for them, even on a USB drive. Only the DISK row says how the
- * hardware is attached.
+ * Partitions carry `rm: false, tran: ""` exactly as real lsblk prints them, even on a USB
+ * drive: only the DISK row says how the hardware is attached.
  */
 export const LSBLK = JSON.stringify({
   blockdevices: [
@@ -111,10 +109,8 @@ describe("lsblk parsing", () => {
   });
 
   test("inheritance is field by field, not all or nothing", () => {
-    // A node carrying HALF a link must keep the half it has and take the half it
-    // lacks. An all-or-nothing rule read `{rm:false, tran:"usb"}` as "has its
-    // own link" and dropped the parent's `rm`, reporting a removable stick as
-    // internal — the same class of bug this whole change fixes.
+    // A node carrying HALF a link keeps the half it has and takes the half it lacks: an
+    // all-or-nothing rule reads `{rm:false, tran:"usb"}` as "has its own link".
     const doc = JSON.stringify({
       blockdevices: [
         {

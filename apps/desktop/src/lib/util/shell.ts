@@ -1,10 +1,7 @@
 /**
- * The two things the app asks the operating system for.
- *
- * Both are DYNAMIC imports on purpose. The same bundle is loaded in a plain
- * browser for the mock fixtures and the headless sweep, where neither Tauri
- * module exists — a static import would break every fixture route. A failure is
- * a `false`/`null`, never a thrown error that takes a screen down.
+ * The two things the app asks the operating system for. Both are DYNAMIC
+ * imports: the mock fixtures and the headless sweep run this bundle in a plain
+ * browser with no Tauri module. A failure is a `false`/`null`, never a throw.
  */
 
 /** Show a file in its folder, so a person can look before deleting anything. */
@@ -19,10 +16,8 @@ export async function revealPath(path: string): Promise<boolean> {
 }
 
 /**
- * Pick folders with the system picker.
- *
- * `null` means the person cancelled, which is different from picking nothing and
- * must not clear a working selection.
+ * `null` means the person cancelled: different from picking nothing, and it must
+ * not clear a working selection.
  */
 export async function chooseFolders(startIn?: string): Promise<string[] | null> {
 	try {

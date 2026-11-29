@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-#
-# Tests for apull.sh's terminal progress bar.
-#
-#   ./scripts/test-apull-bar.sh          # unit + static: no phone, no adb
-#   ./scripts/test-apull-bar.sh --live   # + live loopback transfer (needs a device)
-#
-# Part 1 drives bar_draw() directly across percentages and widths and checks
-# the two things users actually see: the # count matches the percent, and the
-# frame never exceeds the terminal width (overflow = wrapped ghosts).
-# Part 2 captures a real transfer under a pty and checks the fill trajectory.
+# Tests apull.sh's progress bar: unit + static by default, `--live` adds a loopback
+# transfer under a pty. The fill must match the percent and never exceed the width.
 
 set -uo pipefail
 cd "$(dirname "$0")/.."

@@ -1,24 +1,8 @@
 /**
- * Tier 1 — byte-identical files.
- *
- * docs/dedupe.md §2 lays out three stages so a 2 TB scan never reads 2 TB:
- * group by size, sample-hash, then full-hash the survivors.
- *
- * ⚠ THE CORRECTNESS POINT, MEASURED NOT ASSUMED
- *
- * `sampleHash` reads the first, middle and last 64 KiB. Two 1 MiB files that
- * differ in exactly ONE byte at offset 128 KiB — outside all three windows —
- * produce an EQUAL sample hash and an UNEQUAL sha256.
- *
- * So the sample stage can only ever REJECT a non-duplicate. It can never
- * CONFIRM one. Stage 3 is not a performance optimisation; it is the guarantee.
- * An implementation that reports IDENTICAL on sample equality alone will
- * eventually delete a good copy, which is exactly the field failure in
- * docs/dedupe.md §6 rule 11.
- *
- * The confirmation a pair must pass is BOTH: equal size AND equal full hash.
- * Never size alone — two different episodes from the same encode can share a
- * size, and a size match is the false positive that destroys the good copy.
+ * Tier 1 — byte-identical files: group by size, sample-hash, full-hash.
+ * `sampleHash` reads the first, middle and last 64 KiB, so it can only ever
+ * REJECT a non-duplicate, never confirm one. The confirmation is equal size AND
+ * equal full hash; a sample match alone eventually deletes a good copy (§6 r11).
  */
 import { sampleHash, sha256File } from "#lib/util/hash.ts";
 
@@ -28,12 +12,9 @@ import type { DupeMember } from "#lib/dedupe/types.ts";
 /** A file as discovered, before any hashing. */
 export interface Candidate {
   /**
-   * The root this file was found under.
-   *
-   * The Rust digester opens files RELATIVE to their root, because a full path
-   * costs a FUSE lookup per component and one folder on the real archive is 462
-   * segments deep. So the root travels with the candidate rather than being
-   * reconstructed by splitting an absolute path.
+   * The root this file was found under. The Rust digester opens files RELATIVE
+   * to their root, because a full path costs a FUSE lookup per component and one
+   * folder is hundreds of segments deep, so the root travels with the candidate.
    */
   root: string;
   path: string;
@@ -51,13 +32,9 @@ const SCRATCH =
   /(^|\/)(_incoming|incoming|downloads?|download|dupe|dupes|tmp|temp)(\/|$)/i;
 
 /**
- * Suggested keeper — ADVISORY ONLY, and always with its reason.
- *
- * Order, from docs/dedupe.md §2:
- *   1. the organised tree beats a scratch folder
- *   2. shorter path wins (fewer nested "copy of" folders)
- *   3. newer mtime wins (usually the better rip)
- *   4. lexicographic path, as a stable tie-break
+ * Suggested keeper — advisory only, and always with its reason. Order, per
+ * docs/dedupe.md §2: organised tree over scratch folder, then shorter path,
+ * then newer mtime, then lexicographic path as a stable tie-break.
  */
 export function suggestKeeper(members: DupeMember[]): DupeMember | null {
   if (members.length === 0) return null;

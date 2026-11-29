@@ -1,14 +1,8 @@
 <script lang="ts">
 	/**
-	 * A skeleton shaped like a real row.
-	 *
-	 * The bars are shadcn's `Skeleton` (`bg-muted animate-pulse`), not a local
-	 * re-spelling of it: the primitive is what makes the resting state of every
-	 * loading surface identical, and a hand-rolled `bg-muted` div is how they
-	 * stop being.
-	 *
-	 * The widths mirror a real row — chip, name, size — so the eye learns the
-	 * layout before the first byte arrives.
+	 * A skeleton shaped like a real row — chip, name, size — so the eye learns the
+	 * layout before the first byte. Use shadcn's `Skeleton`, never a local
+	 * `bg-muted` div, or the loading surfaces stop matching.
 	 */
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { cn } from '#lib/utils.ts';

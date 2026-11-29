@@ -1,21 +1,8 @@
 <script lang="ts">
 	/**
-	 * The Plan screen's filters, as one bar.
-	 *
-	 * Three things this fixes, all of them visible:
-	 *
-	 *  1. **It was a card of six outlined boxes**, which ate half the window and
-	 *     left the table in the remainder. Filters are chrome; the data is the
-	 *     screen, so the chrome gets one row.
-	 *  2. **Four separate borders is not a segmented control.** The time window
-	 *     is one decision with four answers, so it is one track with one moving
-	 *     fill.
-	 *  3. **The shipped toggle style is uppercase and wide-tracked** (the `sera`
-	 *     template). Sentence case, normal tracking: the app does not shout.
-	 *
-	 * The text filter still submits on Enter, not per keystroke: a `plan` walks
-	 * the whole phone, and one adb walk per character to answer one question is
-	 * how a filter becomes a stall.
+	 * The Plan screen's filters, as one bar: chrome gets one row, the time window
+	 * is one segmented track with one moving fill, and labels are sentence case.
+	 * The text filter submits on Enter — a `plan` walks the whole phone.
 	 */
 	import { Search, X } from '@lucide/svelte';
 
@@ -70,11 +57,8 @@
 	const active = $derived(filtersActive(filters));
 
 	/**
-	 * The triggers render their own labels rather than `Select.Value`.
-	 *
-	 * bits-ui can only name the selected item once its content has been mounted
-	 * at least once, so before the first open the trigger falls back to the raw
-	 * value, which is how a device id leaks into a control labelled in English.
+	 * Labels are rendered here, not by `Select.Value`: bits-ui cannot name the
+	 * selection before its content first mounts, so a raw device id would show.
 	 */
 	const deviceText = $derived.by(() => {
 		if (filters.device === ALL_DEVICES) return 'Any device';

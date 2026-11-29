@@ -1,30 +1,8 @@
 /**
- * Screen state that outlives the screen.
- *
- * The bug this fixes: every route held its view model in `$state` inside
- * `+page.svelte`, so a tab click destroyed the component and took the report,
- * the filters, and the selection with it. On this app that is expensive — a
- * duplicate scan of a 2 TB drive, a purge plan that rereads both ends, a plan
- * with a dozen hand-removed rows — so changing tabs threw away minutes of work.
- *
- * Two separate problems, one answer each:
- *
- *  1. **The component dies.** SvelteKit has no keep-alive, and `snapshot` does
- *     not help: it is bound to a HISTORY ENTRY, so a tab click (a new entry)
- *     restores nothing. With `ssr = false` the official guidance is to keep
- *     state in a shared module, which is exactly what this is — a singleton per
- *     screen whose fields are `$state`. The client router never unloads modules,
- *     so they live as long as the window.
- *  2. **Frames arrive while nobody is listening.** Each screen used to subscribe
- *     in `onMount`, so a scan that finished while you were on another tab
- *     produced a frame with no observer and the report was lost. The routing
- *     below lives at module scope and is started once by the layout, so a report
- *     is captured whichever screen is on screen.
- *
- * What does NOT belong here: anything the engine owns. Reports are captured, not
- * rewritten; `applySelection` still validates against the report the engine
- * issued, and a report whose `scanId` has expired is still refused by the
- * engine. Nothing in this file can make a stale id look fresh.
+ * Screen state that outlives the screen: SvelteKit has no keep-alive, so the
+ * answer is a module singleton per screen, and frame routing lives at module
+ * scope because a scan that finished on another tab would otherwise be lost.
+ * Anything the engine owns stays there: an expired `scanId` is still refused.
  */
 import { selectionFor } from "#lib/components/app/dupes-view.ts";
 import { emptyFilters, type PlanFilters, type PlanRow } from "#lib/components/app/plan-filters.ts";
@@ -62,11 +40,8 @@ export type DupeMode = "identical" | "name" | "name-and-size";
 export type DupeLevel = "exact" | "high" | "medium" | "loose";
 
 /**
- * The Plan screen.
- *
- * `plan` is `$state.raw` on purpose: a plan carries one object per file and the
- * app replaces it wholesale, so a deep proxy over thousands of rows would cost
- * for nothing.
+ * The Plan screen. `plan` is `$state.raw` on purpose: a plan is replaced
+ * wholesale, so a deep proxy over thousands of rows would cost for nothing.
  */
 export class PlanScreen {
 	plan = $state.raw<PlanResult | null>(null);
@@ -117,13 +92,9 @@ export class DupesScreen {
 	/** How close two names must be. */
 	level = $state<DupeLevel>("high");
 	/**
-	 * What the drive's trash is still holding.
-	 *
-	 * A duplicate is MOVED to `<destRoot>/.portage/trash/<date>/`, and on the same
-	 * drive that frees nothing. This is the number that becomes real space when
-	 * the trash is emptied, so it is kept beside the report rather than being
-	 * re-derived from `reclaimableBytes` (which would be a lie by exactly one
-	 * step).
+	 * What the drive's trash is still holding. A duplicate is MOVED to
+	 * `<destRoot>/.portage/trash/<date>/`, which frees nothing on the same drive,
+	 * so this is the space that becomes real when the trash is emptied.
 	 */
 	trash = $state.raw<TrashFrame | null>(null);
 	trashBusy = $state(false);
@@ -233,11 +204,8 @@ export class DoctorScreen {
 	filter = $state<DoctorFilter>("all");
 	failure = $state<Band | null>(null);
 	/**
-	 * When these checks ran.
-	 *
-	 * A report card with no date is a claim you cannot act on: "destination ok"
-	 * five minutes after unplugging the drive is a different statement from the
-	 * same words now.
+	 * When these checks ran. A report card with no date is a claim you cannot act
+	 * on: "destination ok" is a different statement a minute later.
 	 */
 	checkedAt = $state<Date | null>(null);
 
@@ -255,12 +223,8 @@ export class DoctorScreen {
 }
 
 /**
- * The Transfer screen's own flags.
- *
- * `began` is the important one. It says "this URL's intent has already been
- * acted on", and it used to be local — so navigating away from a finished run
- * and coming back to `/transfer?mode=…` could start the SAME pull again. The
- * run view itself lives in `run.svelte.ts`, which was always module-scoped.
+ * The Transfer screen's own flags. The run view itself lives in `run.svelte.ts`,
+ * which was always module-scoped; what belongs here is the intent URL state.
  */
 export class TransferScreen {
 	starting = $state(false);
@@ -270,13 +234,9 @@ export class TransferScreen {
 	firstVerifyAt = $state<number | null>(null);
 	busy = $state(false);
 	/**
-	 * The intent URL a person actually ASKED for, one-shot.
-	 *
-	 * A URL is not a click. `/transfer?mode=…` can arrive from a bookmark, a
-	 * reload, a Back button or a link, and starting a copy from any of those
-	 * would act on nobody's request. So the Plan screen mints a token when
-	 * "Pull"/"Copy only" is pressed, the Transfer screen consumes it once, and
-	 * anything else is offered as a button instead of being started silently.
+	 * The intent URL a person actually ASKED for, one-shot: `/transfer?mode=…` can
+	 * arrive from a bookmark, a reload or a Back button, and starting a copy from
+	 * any of those acts on nobody's request. `request` mints the token on a click.
 	 */
 	pending = $state<string | null>(null);
 
@@ -317,13 +277,9 @@ function buildScreens(prefs: PrefStore | null) {
 	const settings = new SettingsScreen();
 
 	/**
-	 * Throw away everything that belonged to an ENGINE PROCESS.
-	 *
-	 * A report's `scanId`/`planId` lives in the engine's pending register, so it
-	 * is only as alive as the process that issued it. After a restart the old
-	 * numbers look usable and every action on them is refused — which is exactly
-	 * why reports are never written to disk. Preferences stay: they are inputs,
-	 * not facts.
+	 * Throw away everything that belonged to an ENGINE PROCESS: a report's
+	 * `scanId` is only alive as long as the process that issued it, which is why
+	 * reports are never written to disk. Preferences stay — inputs, not facts.
 	 */
 	function reset(): void {
 		plan.plan = null;

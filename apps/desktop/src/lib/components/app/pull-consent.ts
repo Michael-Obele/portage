@@ -1,18 +1,8 @@
 /**
  * The acknowledgement in front of the first pull.
- *
- * A pull is the app's one irreversible promise: it copies, verifies, then
- * DELETES the phone copy. The Plan screen used to start that on a single click,
- * with the deletion stated only in a caption underneath the buttons — the
- * loudest button on the screen was the one whose least-evident consequence was
- * permanent. Purge and Duplicates already stand behind a typed word; the
- * operation that removes originals should not be the one exception.
- *
- * Asking every single time would be its own failure — a person who pulls weekly
- * learns to type the word without reading it, which is worse than not asking.
- * So: ask once, in full, and remember the answer. The store is the webview's
- * own; the engine never needs to know a UI preference, and a blocked store just
- * means the question is asked again rather than that the pull is blocked.
+ * A pull deletes the phone copy, so it asks once, in full, and remembers the
+ * answer in the webview's own store — never on every pull, which would be typed
+ * without reading. A blocked store only means the question is asked again.
  */
 
 /** The localStorage key. Exported so a test can assert the exact name. */

@@ -1,12 +1,8 @@
 /**
  * The duplicate engine.
- *
- * `scanDuplicates` is STRICTLY READ-ONLY. It walks roots, reports, and never
- * writes. `applySelection` is the only thing that moves a file, and it moves to
- * trash after validation — never deletes.
- *
- * Every §6 safety rule in docs/dedupe.md is enforced here, in code, and each one
- * has a test. A rule that is "usually true" is not a rule.
+ * `scanDuplicates` is strictly read-only; `applySelection` is the only mover,
+ * and it moves to trash after validation, never deletes. Every §6 rule in
+ * docs/dedupe.md is enforced here in code, with a test for each.
  */
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
 import { ensureDirTracked, moveFile, type ExecPath } from "#lib/util/durable.ts";
@@ -72,14 +68,9 @@ export interface ScanOptions {
 const KEEP_PATTERNS = [/(^|\/)keep\.txt$/i, /\.important$/i];
 
 /**
- * How small is too small. §6 rule 11.
- *
- * A THIRD, not a half. Encodes of one series vary legitimately: on the real
- * drive one 1080p [Dual] season ran 144 MB — 378 MB, a 2.6× spread with no
- * damage anywhere in it, and the smallest file missed a 50 % test by 53 KB.
- * What this rule is looking for is a FRAGMENT, and a fragment is not 55 % of an
- * episode; it is a third of one or less (the field evidence in §6 rule 11 is
- * 89 MB against 300 MB).
+ * How small is too small — a third, not a half: a fragment, not a short encode.
+ * Real encodes of one series span 2.6×, so a 50 % test missed a good file by
+ * 53 KB; §6 rule 11's fragment is 89 MB against 300 MB.
  */
 const TRUNCATED_FRACTION = 0.35;
 
@@ -95,14 +86,10 @@ function isProtected(relative: string): boolean {
 }
 
 /**
- * Walk every root, collecting media-sized files.
- *
- * `resolveInside` is the gate: a path that escapes its root (via `..`, an
- * absolute path, or a symlink) never becomes a candidate. That is §6 rule 6,
- * applied at DISCOVERY so a bad path cannot even reach the report.
- *
- * The walk lives behind `ScanIo`; what must not differ between walkers is the
- * keep-file filter.
+ * Walk every root into media-sized candidates.
+ * `resolveInside` is the gate: a path escaping its root never becomes a
+ * candidate (§6 rule 6, applied at discovery). The walker may differ; the
+ * keep-file filter must not.
  */
 async function collect(
   roots: string[],
@@ -124,11 +111,10 @@ async function collect(
 }
 
 /**
- * Apply the keep/exclude rules to a walk that already ran.
+ * Apply the keep/exclude rules to an already-run walk.
  *
- * Separate from `collect` so a CACHED walk is filtered exactly like a fresh one:
- * a candidate set that depends on where the walk came from is a bug you cannot
- * see.
+ * Kept separate so a cached walk is filtered exactly like a fresh one; a
+ * candidate set that depends on where the walk came from is a bug you cannot see.
  */
 function filterOutcome(outcome: WalkOutcome): WalkOutcome {
   const candidates: Candidate[] = [];
@@ -160,20 +146,10 @@ function toGroup(
 }
 
 /**
- * Flag fragments across the WHOLE scan, not only inside a group.
- *
- * The field evidence in §6 rule 11 is not a duplicate at all: two files in the
- * same season folder, `hrs.s01e13` and `hrs.s01e17`, where the second was an
- * 89 MB fragment wearing a 300 MB episode's name. Those two are different
- * episodes, so they never form a group and a per-group check would never see
- * them. So we compare each file against its SHOW SIBLINGS: everything sharing
- * the name up to the first digit run (`hrs.s`, `Frieren.S01E`).
- *
- * **Siblings must be in the same QUALITY CLASS.** Size alone is not evidence of
- * a fragment: a 720p copy of an episode is legitimately less than half a 1080p
- * one, and comparing across resolutions flagged real files on a real drive. So
- * the comparison is `(show stem, resolution)`, and a file with no resolution in
- * its name is only compared with others that also state none.
+ * Flag fragments across the whole scan, not only inside a group.
+ * §6 rule 11's field case is two different episodes (`hrs.s01e13`,
+ * `hrs.s01e17`) that never group, so each file is compared with its show
+ * siblings: same name up to the first digit run, in one resolution class.
  */
 function showStem(relative: string): string {
   const parts = relative.split("/");
@@ -201,11 +177,9 @@ function showStem(relative: string): string {
 }
 
 /**
- * Any resolution spelling, so the stem does not depend on which one is used.
- *
+ * Any resolution spelling, so the stem does not depend on which one is written.
  * No bare `hd`/`sd`: `SD Gundam` is a show and `HD` is a plausible folder, and
- * stripping them merged two real titles. The bracketed spellings that matter
- * (`1080p`, `720p`, `FHD`, `4k`…) are all unambiguous.
+ * stripping them merged two real titles.
  */
 const RESOLUTION_WORD = /\b(?:2160p|1440p|1080p|720p|576p|480p|360p|4k|uhd|fhd)\b/gi;
 
@@ -217,13 +191,9 @@ export function flagTruncated(candidates: Candidate[]): Set<string> {
     // Only media can be a truncated EPISODE. Without this, a thumbnail beside
     // its audio track was reported as a fragment of it.
     if (!isMediaCandidate(name, c.size)) continue;
-    // Siblings are `(immediate folder + digit-normalised stem, resolution RANK)`.
-    // `1080p` and `720p` are different releases, not different lengths of the
-    // same one, and the resolution may be stated by the FOLDER (`Show [720p]/`)
-    // rather than the file. The key is the RANK, so `FHD` and `1080p` meet.
-    // The file's OWN tag first, the folder only as a fallback. Reading the
-    // whole path left-to-right let a `720p/` shelf above the show override a
-    // `1080p` filename, which put a 1080p file in the 720p class and flagged it.
+    // Key on (folder + digit-normalised stem, resolution RANK) so `FHD` and
+    // `1080p` meet. The file's own tag wins over the folder's, or a `720p/`
+    // shelf above a `1080p` file put it in the wrong class and flagged it.
     const resolution = resolutionFrom(name) ?? resolutionFrom(c.relative);
     const rank = resolution === null ? "unknown" : String(RESOLUTION_RANK[resolution] ?? resolution);
     const key = `${showStem(c.relative)}|${rank}`;
@@ -235,13 +205,9 @@ export function flagTruncated(candidates: Candidate[]): Set<string> {
   for (const group of byStem.values()) {
     // One file alone cannot be "truncated relative to its siblings".
     if (group.length < 2) continue;
-    // LEAVE-ONE-OUT median, not the group's median.
-    //
-    // The group's own median is dragged by the file being judged, and with a
-    // handful of siblings that is the difference between "a third of a typical
-    // episode" and "a third of a typical episode that is not this one". Each
-    // file is measured against its SIBLINGS; a group of two compares each to
-    // the other, which is exactly the field case in §6 rule 11.
+    // Leave-one-out median: the group's own median is dragged by the file being
+    // judged. Each file is measured against its siblings, so a pair compares each
+    // to the other — the §6 rule 11 case.
     for (const c of group) {
       const others = group
         .filter((other) => other !== c)
@@ -259,13 +225,10 @@ export function flagTruncated(candidates: Candidate[]): Set<string> {
 }
 
 /**
- * Choose the keeper of a group, or none.
- *
- * The floor is the whole point: inside a group every member is the SAME
- * episode, so size is meaningful evidence, and a member under a third of the
- * largest is a partial file that must never be proposed as the copy to keep.
- * When nothing clears the floor the group has no keeper at all — which is
- * honest, and makes `reclaimableBytes` zero rather than inviting a bad choice.
+ * Choose a group's keeper, or none.
+ * Inside a group every member is the same episode, so size is real evidence: a
+ * member under a third of the largest is a partial file and cannot be proposed.
+ * When nothing clears the floor there is no keeper, so `reclaimableBytes` is 0.
  */
 function electKeeper(members: DupeMember[], suggest: boolean): void {
   for (const member of members) member.keep = false;
@@ -343,14 +306,9 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
         if (truncatedPaths.has(m.path)) m.suspicious = "truncated";
         if (m.suspicious) truncated.push(m.relative);
       }
-      // A truncated file is never the keeper (§6 rule 11), whatever scored well.
-      //
-      // The re-election goes through the floor instead of taking the next clean
-      // member in array order: a flagged keeper's replacement is otherwise an
-      // arbitrary member, and an 89 MB / 300 MB / 25 MB group was observed
-      // promoting the 25 MB file to keeper at 28 % of the group's largest.
-      // `findSameEpisode` already ranked by source and resolution, so only a
-      // FLAGGED keeper is re-elected — this must not throw that ranking away.
+      // A flagged keeper is re-elected through the floor, not taken from array
+      // order (an 89/300/25 MB group promoted the 25 MB file at 28 %). The
+      // existing rank is kept, so only a FLAGGED keeper is re-elected.
       const chosen = members.find((member) => member.keep);
       if (chosen !== undefined && chosen.suspicious !== null) {
         electKeeper(members, suggest);
@@ -439,12 +397,10 @@ export interface ApplyOptions {
 }
 
 /**
- * Move the selected files to trash. Never deletes. Never automatic.
+ * Move the selected files to trash. Never deletes, never automatic.
  *
- * @param report  the report the selection came from — apply validates against
- *                it rather than trusting the caller's paths.
- * @param paths   the exact paths to move. Anything not present in the report is
- *                refused, so a stale or invented path cannot move a file.
+ * `report` is validated rather than trusted, and any `paths` entry outside it is
+ * refused, so a stale or invented path cannot move a file.
  */
 export async function applySelection(
   report: DupeReport,
@@ -452,10 +408,8 @@ export async function applySelection(
   opts: ApplyOptions,
 ): Promise<ApplyResult> {
   const result: ApplyResult = { moved: [], refused: [], bytesMoved: 0 };
-  // Materialised once: the loop below consumes it, and the last-copy check
-  // asks whether a path is in the selection. A generator would answer "no" to
-  // every question after the first file, which turns a real move into a false
-  // "would remove the last copy" refusal.
+  // Materialised once: the last-copy check asks a membership question, and a
+  // generator would answer "not selected" for every file after the first.
   const selected = [...paths];
   const known = new Map<string, DupeMember>();
   for (const g of report.groups)
@@ -479,14 +433,9 @@ export async function applySelection(
       result.refused.push({ path: raw, reason: "marked keep" });
       continue;
     }
-    // §6 rule 6 — nothing outside dest_root, ever.
-    //
-    // The containment check runs on the member's own absolute path, and the
-    // result IS the source. `member.relative` is relative to the SCAN root,
-    // which may be any folder inside the drive (or an extra archive root), so
-    // `destRoot + relative` names a different file — or nothing at all. Real
-    // evidence: scanning `/drive/sub` and applying refused with
-    // `ENOENT: rename '/drive/b/photo-copy.jpg'`, one path segment short.
+    // §6 rule 6 — nothing outside dest_root. The check runs on the member's own
+    // absolute path: `member.relative` is relative to the scan root, so
+    // `destRoot + relative` names a different file (a real ENOENT).
     const target = resolveInside(opts.destRoot, member.path);
     if (target === null) {
       result.refused.push({ path: raw, reason: "outside dest_root" });

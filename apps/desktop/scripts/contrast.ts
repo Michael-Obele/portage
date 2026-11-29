@@ -1,14 +1,7 @@
 /**
- * WCAG contrast, measured rather than assumed.
- *
- * The app claims AAA. That is a measurable statement, so this script does the
- * measurement: it parses the token blocks out of `layout.css`, converts OKLCH to
- * sRGB the way a browser does, composites any alpha over its backing surface,
- * and prints the ratio for every text-on-surface and text-on-fill pair that
- * ships.
- *
- * Run: `bun run scripts/contrast.ts` from `apps/desktop`.
- * Exit code is 1 when any pair misses its target, so a CI gate can use it.
+ * WCAG contrast, measured rather than assumed: parse the token blocks out of
+ * `layout.css`, convert OKLCH to sRGB as a browser does, composite alpha, and
+ * print every shipped pair's ratio. Exits 1 on a miss so CI can gate on it.
  */
 
 const CSS = `${import.meta.dir}/../src/routes/layout.css`;

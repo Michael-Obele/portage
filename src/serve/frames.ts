@@ -1,13 +1,8 @@
 /**
- * The frame writers.
+ * One writer per frame type; each writes exactly one JSON line to an injected
+ * sink, so a test captures the wire with no process, window or phone.
  *
- * One function per frame type, and each writes exactly ONE JSON line. The sink
- * is injected through `connect`, so a test can capture the wire with no
- * process, no window and no phone — and so this module has no opinion about
- * whether it is talking to a pipe or to an array in a test.
- *
- * Nothing here prints. stdout IS the protocol; a stray debug print in this
- * directory would corrupt a frame rather than log something.
+ * Nothing here prints: stdout is the protocol, and a stray print corrupts a frame.
  */
 import { view, type DeviceRow, type FileRow, type Overall } from "#lib/serve/view.svelte.ts";
 import type { PortageConfig } from "#lib/config/schema.ts";
@@ -38,12 +33,8 @@ import {
 export type Sink = (line: string) => void;
 
 /**
- * A full snapshot of the run view, ready for a `state` frame.
- *
- * This is a MAP, not a JSON.stringify of the proxy: every field is copied by
- * value so the frame is a plain object that cannot mutate after it is written,
- * and the key set is exactly the view's own — nothing invented, nothing
- * dropped. The GUI derives nothing; if a number is not here, it does not exist.
+ * Copy the live view field by field: the frame must be a plain object that
+ * cannot mutate after it is written, and the GUI derives nothing it is not sent.
  */
 export function snapshot(): StatePayload {
   return {

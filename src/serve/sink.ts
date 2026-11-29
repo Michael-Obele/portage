@@ -1,23 +1,8 @@
 /**
- * The engine -> view seam. ONE ENGINE, TWO SINKS.
+ * The engine -> view seam: a sink handed to `runTransfer` via `onFileEvent`.
  *
- * docs/tui-impl/01-architecture.md says "src/xfer/engine.ts calls the sink". That
- * would violate the project's own non-negotiable (and acceptance gate F3,
- * `git diff --stat src/xfer src/index src/plan src/scan` must be empty).
- *
- * It does not have to. `EngineOptions.onFileEvent` IS the seam: the engine calls
- * whatever callback it is handed. So the TUI's runner calls `runTransfer` itself
- * and hands it this object. The protected files are read, never edited — and
- * "the TUI is a view" becomes true in the code rather than true in a document.
- *
- * THE AGGREGATE IS DERIVED, NOT RECEIVED.
- *
- * This is the load-bearing fact about this codebase: the engine has no
- * `onOverall`. `EngineSummary` resolves once, at the end of the run. `FileEvent`
- * carries per-file bytes only. So everything on the dashboard's "overall" band —
- * bytes done, both rates, the ETA — is computed HERE, from the plan's totals
- * (the denominator) plus this sink's own clock. `--json` calls the same
- * `snapshot()`, so the screen and the script can never disagree (gates B1, D4).
+ * The aggregate is derived here, not received: the engine has no `onOverall`, so
+ * bytes done, both rates and the ETA come from the plan's totals.
  */
 import type { DeviceInfo } from "#lib/device/adb.ts";
 import type { PlanResult, PlannedFile } from "#lib/plan/plan.ts";
@@ -40,13 +25,9 @@ export interface ViewSink {
   tick(now: number): void;
 }
 
-/** Stable identity. The engine has no index, so we use the same key the journal
- * itself uses: device + source path + size.
+/** Same key the journal uses: device + source path + `candidate.size`.
  *
- * The size comes from `candidate.size`, NOT `PlannedFile.size` — PlannedFile has
- * no `size` field; it has `bytes` (what this file would add, 0 when it is a
- * skip) and `candidate.size` (the real file). Using `bytes` here would make two
- * different files that are both skipped collide on one key. */
+ * `PlannedFile.bytes` is 0 for a skip, so using it would collide two skipped files. */
 function keyOf(file: PlannedFile): string {
   return `${file.candidate.deviceId} ${file.candidate.srcPath} ${file.candidate.size}`;
 }
@@ -266,13 +247,8 @@ export class TransferSink implements ViewSink {
   }
 
   /**
-   * Both rates, and the ETA.
-   *
-   *   instantaneous — a 1 s window, EWMA. This is what tells you the cable died.
-   *   average      — whole run, EWMA-smoothed. THIS is what the ETA uses, because
-   *                  one noisy sample must not move the finish line.
-   *
-   * The ETA stays null until ETA_MIN_SAMPLES and ETA_MIN_BYTES are both met.
+   * The ETA uses the EWMA-smoothed whole-run average, never the instantaneous
+   * rate, because one noisy sample must not move the finish line.
    */
   private recompute(now: number): void {
     let inflightBytes = 0;

@@ -1,9 +1,7 @@
 /**
- * Reading and writing the app's own preferences.
- *
- * The rules being pinned: a value written by an older build is REJECTED rather
- * than trusted, and a blocked or full store never breaks a screen — it only
- * means the choice is not remembered.
+ * Reading and writing the app's own preferences: a value written by an older
+ * build is rejected rather than trusted, and a blocked or full store never
+ * breaks a screen — it only means the choice is not remembered.
  */
 import { describe, expect, test } from 'bun:test';
 

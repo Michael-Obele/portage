@@ -1,13 +1,8 @@
 <script lang="ts">
 	/**
-	 * Every error says three things: what happened, what it means, what to do
-	 * now. A band that says only the first is a dead end, so the three are
-	 * required props — there is no one-line variant to reach for by accident.
-	 *
-	 * Built on shadcn's `Alert`, which already owns the `role="alert"`, the
-	 * accent bar, the icon column and the destructive palette. The three slots
-	 * are this app's, because a generic alert has no idea that an engine failure
-	 * needs a fix sentence and a retry.
+	 * Every error says what happened, what it means and what to do now — all
+	 * three are required props, so there is no one-line variant to reach for.
+	 * `Alert` owns `role="alert"` and the palette; the three slots are this app's.
 	 */
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import type { Snippet } from 'svelte';

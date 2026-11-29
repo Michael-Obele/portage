@@ -1,8 +1,7 @@
 /**
  * The filesystem half of a scan, behind one interface: Rust, or the JS fallback.
- *
- * The report records which one ran. Both must see the same candidate set, so the
- * exclusion rule lives once (`isExcludedRelative`) and mirrors walk.rs.
+ * The report records which one ran, and both must see the same candidate set,
+ * so the exclusion rule lives once (`isExcludedRelative`) and mirrors walk.rs.
  */
 /// <reference types="bun" />
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
@@ -60,10 +59,8 @@ export interface ScanIo {
 
 /**
  * Run `fn` over `items` with at most `limit` in flight, preserving order.
- *
- * Written here rather than imported: hashing is the one place in this engine
- * that is IO-bound enough for concurrency to matter, and a dependency for twelve
- * lines is a dependency to maintain forever.
+ * Written here rather than imported: hashing is the one IO-bound loop that
+ * needs concurrency, and a dependency for twelve lines is forever to maintain.
  */
 async function mapLimit<T, R>(
   items: readonly T[],
@@ -87,15 +84,10 @@ async function mapLimit<T, R>(
 const FALLBACK_CONCURRENCY = 8;
 
 /**
- * Whether a relative path sits under an excluded directory.
- *
- * Mirrors `crates/portage-scan/src/walk.rs` exactly, because a candidate set that
- * depends on which walker ran is a bug you cannot see: the fast path would never
- * offer `Android/data/x.mkv` and the fallback would.
- *
- * A pattern containing `/` matches a run of whole trailing segments of a
- * directory (`Android/data`, not `MyAndroid/data`); anything else is a single
- * directory name.
+ * Whether a relative path sits under an excluded directory. Mirrors
+ * `crates/portage-scan/src/walk.rs` exactly: a candidate set that depends on
+ * which walker ran is a bug you cannot see. A pattern with `/` matches trailing
+ * whole segments (`Android/data`, not `MyAndroid/data`); otherwise it is a name.
  */
 export function isExcludedRelative(relative: string, patterns: readonly string[]): boolean {
   if (patterns.length === 0) return false;
@@ -289,11 +281,8 @@ export function globIo(): ScanIo {
 
 /**
  * The scanner when there is one, the built-in walker when there is not.
- *
- * A scanner that exists but FAILS (a stale binary, a mount that stopped
- * answering) is not retried here: `resilientScanIo` is the caller that decides,
- * because a whole-drive scan is minutes of the person's time and silently
- * spending three times longer is worse than being told.
+ * A scanner that exists but fails is NOT retried here — `resilientScanIo`
+ * decides, because silently spending three times longer is worse than saying so.
  */
 export function defaultScanIo(): ScanIo {
   return resolveScanner() === null ? globIo() : scannerIo();
@@ -301,12 +290,9 @@ export function defaultScanIo(): ScanIo {
 
 /**
  * Wrap an IO so a failure in EITHER stage falls back to the built-in walker.
- *
- * The walk and the hash are separate calls, and a scanner can manage one and
- * not the other — a binary that walks fine and then hits a file it cannot read
- * used to take the whole scan down with it. Falling back is also a REPORT: the
- * `degraded` flag and the message travel into the scan's summary, so a slow scan
- * is explained instead of looking broken.
+ * The walk and the hash are separate calls, so a scanner can manage one and not
+ * the other. Falling back is also a report: `degraded` and the message travel
+ * into the summary, so a slow scan is explained instead of looking broken.
  */
 export function resilientScanIo(
   primary: ScanIo,

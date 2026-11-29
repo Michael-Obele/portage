@@ -1,7 +1,6 @@
-// Durable drive writes. A copy is durable only after its file and its folder
-// are fsynced, so the ledger keeps every folder that still owes an fsync.
-// Marks and poison last for the life of the process (DV-9): a failed fsync
-// still blocks copies in a later run, and only a restart clears it.
+// Durable drive writes. A copy is durable only after its file and its folder are
+// fsynced, so the ledger keeps every folder that still owes one. Marks and poison
+// last for the process life: only a restart clears a failed fsync.
 import { copyFile, mkdir, open, rename, unlink } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
 

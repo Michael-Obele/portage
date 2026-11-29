@@ -1,15 +1,7 @@
 /**
- * Reading real filenames.
- *
- * Every case below is a filename that exists on the archive this engine was
- * built for (`/media/node/2TB`), not an invented one. The old parser placed
- * 785 of that archive's 7 567 video files — 10 % — and these are the shapes it
- * could not read. They are here so a future "simplification" of the cascade
- * fails a test instead of quietly losing the archive again.
- *
- * The last two blocks are the ones that matter for safety: a number that
- * differs must never match, and an explicit audio/language variant must never
- * be merged.
+ * Reading real filenames. Every case is a shape from the owner's archive, so a future
+ * "simplification" of the cascade fails a test instead of losing it. The last two blocks
+ * are the safety ones: a differing number, and an explicit audio/language variant.
  */
 import { describe, expect, test } from "bun:test";
 

@@ -1,12 +1,8 @@
 /**
- * The Transfer screen's local series and its row view models — pure, so a test
- * can drive them without a Svelte compiler.
- *
- * The one rule that matters: **nothing here computes a rate.** A sample is a
- * copy of two numbers the frame already carried (`rateBps`, `avgBps`), stamped
- * with the frame's own elapsed time. If the engine has not measured a rate yet,
- * the sample holds `—` and the chart draws a gap, because a chart that invents a
- * throughput is a chart about nothing.
+ * The Transfer screen's local series and row view models — pure, no Svelte.
+ * Nothing here computes a rate: a sample copies the frame's `rateBps`/`avgBps`
+ * and its elapsed time. Before the engine measures one, the sample holds `—` and
+ * the chart draws a gap.
  */
 import type { FileRow, Overall } from "#lib/engine/protocol.ts";
 import {
@@ -56,11 +52,8 @@ export function sampleOf(overall: Overall): RateSample | null {
 }
 
 /**
- * Append, replacing a sample with the same second.
- *
- * The frame rate is about 10 Hz and the sample rate 1 Hz, so most samples
- * overwrite the one before them; that keeps the x axis honest (one point per
- * second) instead of drawing 120 points inside 12 seconds.
+ * Append, replacing a sample with the same second: the frame is far faster than
+ * the sampling, so one point per second keeps the x axis honest.
  */
 export function appendSample(
 	series: RateSample[],
@@ -107,13 +100,9 @@ export function seriesSummary(series: RateSample[], firstVerifyAt: number | null
 }
 
 /**
- * The one sentence the chart adds to the hero.
- *
- * `seriesSummary` restated the instant and average rate, which the hero already
- * prints — and it restated them from the LAST SAMPLE, which is up to a second
- * older than the live figure. Two different averages for the same run, 150 px
- * apart, is a contradiction a person cannot resolve. What the chart can say that
- * the hero cannot is whether the rate is falling.
+ * The one thing the chart adds to the hero: whether the rate is FALLING. The
+ * hero already prints both rates, and repeating them from a second-old sample
+ * gives two averages for one run.
  */
 export function seriesDrift(series: RateSample[]): string {
 	const averages = series

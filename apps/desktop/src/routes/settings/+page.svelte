@@ -1,18 +1,9 @@
 <script lang="ts">
 	/**
-	 * Settings, first pass: the two things that decide whether the app is usable
-	 * at all on a desktop that was never set up for Android tooling.
-	 *
-	 *  - WHERE adb IS. A desktop launch inherits the session PATH
-	 *    (`/usr/local/bin:/usr/bin:/bin`), and never reads a shell's rc file, so
-	 *    an SDK under `$HOME` is invisible to the engine. The engine searches the
-	 *    usual folders on its own now; this field is the override for the one
-	 *    that is somewhere unusual.
-	 *  - HOW BIG THE UI IS. The design runs a dense 13 px body, which is right
-	 *    for a ledger of file names and too small on a large screen.
-	 *
-	 * The rest of the config groups in `screens.md` (destination, transfer,
-	 * devices, journal) are not here yet; the engine already exposes every key.
+	 * Settings, first pass: where adb is, and how big the UI is.
+	 * A desktop launch never reads a shell's rc file, so an SDK under `$HOME` is
+	 * invisible to the engine unless named here. The other config groups live in
+	 * `screens.md`; the engine already exposes every key.
 	 */
 	import { CONTROL, PageHeader, PROSE, SURFACE } from '#lib/components/app/index.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -41,12 +32,8 @@
 	};
 
 	/**
-	 * `null` while the field is pristine, so the engine's value shows through
-	 * and a `config` frame that arrives after mount still lands. Typing sets it.
-	 */
-	/**
-	 * The unsaved draft lives in a module store (see
-	 * `lib/state/screens.svelte.ts`). It is deliberately NOT persisted to disk: an
+	 * The draft is `null` until typed, so the engine's value shows through and a late
+	 * `config` frame still lands. It lives in a module store and is NOT persisted: an
 	 * adb override typed a week ago should not reappear as a pending edit.
 	 */
 	const screen = screens.settings;
@@ -124,12 +111,8 @@
 	}
 
 	/**
-	 * Read the config once, and only once the shell has settled which engine
-	 * answers.
-	 *
-	 * The shell chooses the port (a real engine or a fixture) inside its own
-	 * mount, which is later than this screen's — and the engine emits `ready`
-	 * but no `config` at startup, so a direct load of this screen left the adb
+	 * The shell picks the port inside its own mount, later than this one, and the
+	 * engine emits `ready` but no `config` at startup — so a direct load left the adb
 	 * field disabled for good: `canSave` needs a config to compare against.
 	 */
 	const loaded = $derived(screen.loaded);

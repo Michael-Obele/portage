@@ -1,15 +1,9 @@
 <script lang="ts">
 	/**
 	 * The plan, as one table: what would move and what would not.
-	 *
-	 * The name column truncates in the MIDDLE — the release tag and the file
-	 * extension are what a person scans for, so an even split is wrong. The full
-	 * name is on the cell's tooltip AND in the row detail, because a tooltip is
-	 * not reachable by keyboard.
-	 *
-	 * The detail is a panel BESIDE the table on a wide window and ABOVE it on a
-	 * narrow one. It used to sit below a 62dvh scroll box, which put it off the
-	 * screen: clicking a row looked like it did nothing.
+	 * Names truncate in the MIDDLE — release tag and extension are what a person
+	 * scans for — and the full name is in the row detail, since a tooltip is not
+	 * reachable by keyboard. The detail sits beside the table, never below it.
 	 */
 	import { DASH, formatBytes, truncateMiddle } from '#lib/util/format.ts';
 	import { cn } from '#lib/utils.ts';
@@ -60,23 +54,16 @@
 	const filtered = $derived(filtersSentence !== 'no filter');
 
 	/**
-	 * The selected row as it exists in the CURRENT plan.
-	 *
-	 * Removing a row re-plans, which replaces every object in `rows`. Looking the
-	 * row up by key keeps the panel showing the new chip and reason instead of
-	 * the stale object the click was made on.
+	 * The selected row re-read from the CURRENT `rows`: a removal re-plans and
+	 * replaces every object, so a held reference would show a stale chip.
 	 */
 	const current = $derived(
 		selected === null ? null : (rows.find((row) => row.key === selected.key) ?? selected)
 	);
 
 	/**
-	 * The panel's own scroll box, kept so the field list can be rewound.
-	 *
-	 * The card is not rebuilt when the selection changes — same DOM node, new
-	 * text — so a panel left scrolled on a long row opened the next row part
-	 * way down, with its NAME already clipped off the top. Selecting a row is
-	 * the moment to read from the beginning.
+	 * The card keeps its DOM node across selections, so a scroll position would
+	 * carry over and clip the next row's name. Reset it on every selection.
 	 */
 	let detailViewport = $state<HTMLElement | null>(null);
 	$effect(() => {
@@ -86,14 +73,9 @@
 	});
 
 	/**
-	 * Escape reaches the panel from wherever focus is.
-	 *
-	 * The handler used to sit on the wrapper, which only sees a key pressed
-	 * inside it — and after a pointer click the focus is on the row, then on
-	 * `body` as soon as anything else is clicked, so the one key the panel
-	 * advertises did nothing. A dialog still wins: bits-ui traps focus inside
-	 * it, so a focused element inside `[role="dialog"]` means an overlay owns
-	 * Escape, and a field keeps its own.
+	 * Escape is heard on the window: after a pointer click focus sits on the row
+	 * or on `body`, not in the panel. A focused `[role="dialog"]` or field keeps
+	 * its own Escape.
 	 */
 	function onWindowKeyDown(event: KeyboardEvent): void {
 		if (event.key !== 'Escape' || event.defaultPrevented) return;

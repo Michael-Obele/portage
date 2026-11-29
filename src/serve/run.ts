@@ -1,20 +1,8 @@
 /**
- * The transfer lifecycle for `serve`.
- *
- * This is a SIBLING of `src/tui/main.svelte.ts`'s wiring, not a patch to it, and
- * it reuses the same two things the TUI does: `startPull` (from
- * `src/tui/runner.ts`, unedited) and `TransferSink`. That reuse is the whole
- * reason "the screen and the script cannot disagree" keeps holding for the GUI
- * (architecture.md D30) — there is still exactly one aggregate.
- *
- * Three rules here are not style:
- *
- *  1. ONE run at a time. A second `pull.start` is refused with a reason a person
- *     can read, because two concurrent runs would interleave in one journal.
- *  2. The `state` timer NEVER queues. One frame per tick, latest wins, and a
- *     tick that arrives after the run ended clears itself instead of emitting.
- *  3. Every emission is guarded by the run id, so nothing from a previous run
- *     can paint over a newer one.
+ * The transfer lifecycle for `serve`: one run at a time, a `state` frame per tick,
+ * every emission guarded by the run id so an old run cannot paint over a new one.
+ * Reuses `startPull` and `TransferSink` so the screen and the script share one
+ * aggregate.
  */
 import type { ResolvedConfig } from "#lib/config/load.ts";
 import type { Adb } from "#lib/device/adb.ts";
@@ -101,11 +89,9 @@ export class RunController {
   }
 
   /**
-   * Start a run. Resolves as soon as the engine is running, NOT when it ends —
-   * the UI has to be live for the whole run.
-   *
-   * A failure to even start (no device, no destination) clears the slot and
-   * rethrows, so the caller answers with the engine's own message and fix.
+   * Resolves as soon as the engine is running, not when it ends. A failure to
+   * even start clears the slot and rethrows, so the caller answers with the
+   * engine's own message and fix.
    */
   async start(args: PullRunArgs): Promise<RunStartResult> {
     if (this.active) {
@@ -195,11 +181,8 @@ export class RunController {
   }
 
   /**
-   * Drop everything without emitting a terminal frame.
-   *
    * Only `shutdown` calls this: the process is about to exit 0, so a `run` frame
-   * would be written into a closed pipe. What stops the run stays true either
-   * way — the journal on the drive records it.
+   * would be written into a closed pipe. The journal still records the stop.
    */
   dispose(): void {
     const current = this.active;

@@ -1,13 +1,8 @@
 /**
- * The module stores that outlive a route.
- *
- * Two claims are being pinned here, and both were real bugs:
- *
- *  1. A frame that arrives while its screen is unmounted is still captured —
- *     that is why routing lives at module scope instead of in `onMount`.
- *  2. A report is never silently kept across a scan that invalidated it. A new
- *     `dupes` report re-derives the selection; a new scope throws the report
- *     away, because its numbers describe roots that are no longer being scanned.
+ * The module stores outlive a route: a frame arriving while its screen is
+ * unmounted is still captured, and a report is never kept across a scan that
+ * invalidated it — a new `dupes` report re-derives the selection, a new scope
+ * throws the report away.
  */
 import { describe, expect, test } from 'bun:test';
 

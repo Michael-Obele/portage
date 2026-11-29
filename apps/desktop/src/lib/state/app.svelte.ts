@@ -1,10 +1,7 @@
 /**
- * What the engine is: connection, the `ready` payload, config with its
- * per-key source, devices, volumes, notices and theme.
- *
- * Thin on purpose. Every number about a transfer lives in `run.svelte.ts`; this
- * module holds the things that exist whether or not a run is in flight, and it
- * is the only place the port is chosen (real engine or fixture replay).
+ * What the engine is: connection, the `ready` payload, config with its per-key
+ * source, devices, volumes, notices and theme. Every number about a transfer
+ * lives in `run.svelte.ts`; this is the only place the port is chosen.
  */
 import { browser } from "$app/env";
 
@@ -43,13 +40,9 @@ export type ThemeChoice = "light" | "dark" | "system";
 export const THEME_STORAGE_KEY = "portage-theme";
 
 /**
- * The sizes Appearance offers.
- *
- * The whole app is laid out in rem: the type tokens, the row heights, the
- * radii and every Tailwind spacing step. So one multiplier on the root font
- * size scales all of it together, and there is no second place to keep in
- * step. 200 % is the top of the range because `design.md` requires the app to
- * stay usable there; 90 % exists for a small screen.
+ * Appearance sizes. The whole app is laid out in rem, so one root-font multiplier
+ * scales type, row heights and radii together. 200 % is `design.md`'s floor of
+ * usability; 90 % exists for a small screen.
  */
 export const UI_SCALES = [0.9, 1, 1.15, 1.3, 1.5, 1.75, 2] as const;
 export type UiScale = (typeof UI_SCALES)[number];
@@ -120,11 +113,8 @@ class AppState {
 	connection = $state<ConnectionStatus>("connecting");
 	ready = $state<Omit<ReadyFrame, "v" | "type"> | null>(null);
 	/**
-	 * The engine's latest log line.
-	 *
-	 * A scan reports its stages only here — "grouping 33 314 files by size",
-	 * "verifying 812 candidates byte for byte" — so dropping these frames left a
-	 * multi-hour scan with nothing to say for itself.
+	 * The engine's latest log line. A scan reports its stages only here, so
+	 * dropping these frames left a multi-hour scan with nothing to say.
 	 */
 	lastLog = $state<string | null>(null);
 	config = $state<PortageConfig | null>(null);
@@ -272,10 +262,9 @@ class AppState {
 				if (this.connection !== "mock" && frame.protocolVersion !== undefined) {
 					this.connection = "connected";
 				}
-				// A sidecar left over from an older build speaks an older version,
-				// and one from before `serve` existed cannot even say `ready`. The
-				// version is the cheapest tell, and saying it out loud is the
-				// difference between "the engine is broken" and "rebuild it".
+				// A sidecar from an older build speaks an older version, or cannot say
+				// `ready` at all. The version is the cheapest tell, and naming it
+				// separates "the engine is broken" from "rebuild it".
 				if (this.mock === null && frame.engineVersion !== __APP_VERSION__) {
 					this.pushNotice(
 						"warn",
@@ -382,11 +371,9 @@ class AppState {
 	// --- size ----------------------------------------------------------------
 
 	/**
-	 * Set the multiplier and remember it.
-	 *
-	 * This is a property of this window, not of a drive, so it lives in
-	 * localStorage beside the theme rather than in the engine's config. The
-	 * engine never needs to know how big the text is.
+	 * Set the multiplier and remember it. It belongs to this window, not a drive,
+	 * so it lives in localStorage beside the theme; the engine never needs to
+	 * know how big the text is.
 	 */
 	setUiScale(scale: UiScale): void {
 		this.uiScale = scale;
@@ -415,12 +402,9 @@ class AppState {
 	// --- actions -------------------------------------------------------------
 
 	/**
-	 * Ask for the mounted volumes.
-	 *
-	 * The answer carries only a count: the volumes themselves arrive as a
-	 * `volumes` frame, which `applyFrame` stores. Returning the FRAME's data as
-	 * the list (as this used to) put `{count: 2}` into `app.volumes` and the list
-	 * rendered nothing, which is exactly the kind of lie a typed generic hides.
+	 * Ask for the mounted volumes. The answer carries only a count; the volumes
+	 * themselves arrive as a `volumes` frame that `applyFrame` stores, so this
+	 * returns the frame's data and never the answer.
 	 */
 	async loadVolumes(): Promise<Volume[]> {
 		await this.#port.send("volumes.list");
@@ -434,11 +418,8 @@ class AppState {
 	}
 
 	/**
-	 * Replace one phone's source roots, keeping the rest of its block.
-	 *
-	 * The engine writes the config file; the app never touches it. `config.set`
-	 * takes the whole `devices` table, so the current one is read back and only
-	 * this device's key is replaced.
+	 * Replace one phone's source roots. `config.set` takes the whole `devices`
+	 * table, so the current one is read back and only this key is replaced.
 	 */
 	async setDeviceRoots(deviceId: string, roots: string[]): Promise<void> {
 		const current = this.config?.devices ?? {};
@@ -456,15 +437,9 @@ class AppState {
 	}
 
 	/**
-	 * Ask the engine to re-announce its config.
-	 *
-	 * `config.get` ANSWERS with a tally — `{ keys }` — and sends the config
-	 * itself in a `config` FRAME, which the engine writes first. The frame has
-	 * already reached `applyFrame` by the time the answer settles this promise,
-	 * so the state is current before this returns. Treating the answer as if it
-	 * were the frame is what threw
-	 * `undefined is not an object (evaluating 'sources.userPath')` on every
-	 * destination change. Same contract as `loadVolumes` and `loadDevices`.
+	 * Ask the engine to re-announce its config. `config.get` ANSWERS with a tally —
+	 * `{ keys }` — and sends the config itself in a `config` FRAME the engine
+	 * writes first, so the frame reaches `applyFrame` before this settles.
 	 */
 	async loadConfig(): Promise<PortageConfig | null> {
 		await this.#port.send("config.get");

@@ -1,15 +1,9 @@
 <script lang="ts">
 	/**
-	 * The kitchen sink. Not in the nav; reachable at `/dev/kit`.
-	 *
-	 * It is the review surface for the token layer and the shared components:
-	 * every role, the whole type scale, every state chip, and every primitive in
-	 * its default, hover, focus, active, disabled, loading and error state.
-	 *
-	 * Hover, focus and active cannot be forced from markup, so those columns
-	 * apply the SAME utilities the variant applies on those states. The
-	 * appearance is therefore inspectable without a pointer; the live behaviour
-	 * still comes from the pointer or the keys.
+	 * The kitchen sink at `/dev/kit`, not in the nav: the review surface for tokens
+	 * and primitives. Hover/focus/active cannot be forced from markup, so those
+	 * columns apply the same utilities the variant applies; live behaviour still
+	 * needs a pointer.
 	 */
 	import { toast } from 'svelte-sonner';
 

@@ -1,11 +1,7 @@
 /**
- * `source-folders.ts` decides what a phone's source list means, and that list
- * is the difference between a pull that copies something and a run that
- * reports success having copied nothing. The rules are small enough to pin
- * exactly here, including the sentence that has to appear when the list is
- * empty.
- *
- * Deliberately imports nothing that needs a Svelte compiler.
+ * `source-folders.ts` decides what a phone's source list means — the difference
+ * between a pull that copies something and a run that reports success having
+ * copied nothing. Includes the sentence shown when the list is empty.
  */
 import { describe, expect, test } from 'bun:test';
 

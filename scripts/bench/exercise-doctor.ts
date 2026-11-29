@@ -1,9 +1,7 @@
 /**
  * Doctor on the archive drive, then on an empty folder that is not a mount (R2.14).
- *
- * The second run points the engine at a fresh folder through PORTAGE_DEST_ROOT,
- * so the owner's config file is never written. The folder is removed afterwards.
- *
+ * PORTAGE_DEST_ROOT points the second run at a fresh folder, so the owner's config is
+ * never written.
  * Usage: bun scripts/bench/exercise-doctor.ts <archive-root>
  */
 import { existsSync, mkdirSync, rmSync } from "node:fs";

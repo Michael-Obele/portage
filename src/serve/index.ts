@@ -1,16 +1,8 @@
 /**
- * `portage serve` — the engine's fourth entry point.
+ * `portage serve`: one JSON command per line on stdin, one frame per line out.
  *
- * One JSON command per line on stdin, one JSON frame per line on stdout. No
- * flags, no TTY behaviour, no colours: stdout IS the wire, so a single stray
- * debug print anywhere under `src/serve/` would corrupt a frame. Diagnostics go
- * to stderr, which the shell forwards separately.
- *
- * The loop's job is small and absolute: read a line, answer it exactly once,
- * never die. Everything interesting lives in `dispatch.ts`.
- *
- * This is ADDITIVE (D38). The CLI, the TUI, `--json` and every exit code are
- * unchanged; `serve` is a fourth way into the same functions.
+ * stdout is the wire, so no stray print here; diagnostics go to stderr. The loop
+ * answers each line once and never dies — `dispatch.ts` does the rest.
  */
 import type { Adb } from "#lib/device/adb.ts";
 import type { ResolvedConfig } from "#lib/config/load.ts";
@@ -99,12 +91,9 @@ async function boot(
 }
 
 /**
- * Run the loop. Resolves with the process exit code.
- *
- * `ready` is written first and unconditionally: a shell that never sees it would
- * sit on a starting screen forever with no error, which is the exact failure a
- * last-frame buffer in the shell exists to prevent. A config error is therefore
- * reported as a `log` frame plus `destinationConfigured: false`, not as silence.
+ * `ready` is written first and unconditionally: a config error becomes a `log`
+ * frame plus `destinationConfigured: false`, never silence, or the shell waits
+ * on a starting screen with no error.
  */
 export async function serve(opts: ServeOptions = {}): Promise<number> {
   const { ctx, frames, runs } = await boot(opts);

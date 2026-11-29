@@ -1,12 +1,8 @@
 /**
- * The run reducers: frames in, a view out. PURE — no Svelte import, so
- * `bun test` can drive it without a compiler.
- *
- * The rule that shapes everything here: **the reducer invents no numbers.**
- * Every value in a `RunView` is copied out of a frame. Where the frames do not
- * carry a number, the view says so rather than estimating it — the proof
- * strip's `deleted` and `kept` are only knowable from the engine's own
- * end-of-run `run` frame, and they read zero until it arrives.
+ * The run reducers: frames in, a view out. PURE — no Svelte import, so `bun
+ * test` drives it without a compiler. The reducer invents no numbers: every
+ * value is copied out of a frame, and `deleted`/`kept` stay zero until the
+ * engine's terminal `run` frame carries them.
  */
 import type {
 	DeviceRow,
@@ -79,11 +75,8 @@ export function emptyRunView(): RunView {
 }
 
 /**
- * Begin a fresh run.
- *
- * Called when a `pull.start` succeeds. The counters are per-run, so they must
- * be cleared rather than carried — but only here, never mid-frame, which is
- * what keeps "the strip never decreases" true for the run it belongs to.
+ * Begin a fresh run: the counters are per-run, so they are cleared here and
+ * only here — never mid-frame, which keeps "the strip never decreases" true.
  */
 export function startRun(previous: RunView): RunView {
 	return {
@@ -122,11 +115,8 @@ function mergeProof(previous: ProofCounts, next: ProofCounts): ProofCounts {
 }
 
 /**
- * What a `state` frame can prove on its own.
- *
- * The engine folds the delete step into a row's `done` state, so a snapshot
- * cannot separate "deleted on the phone" from "kept on purpose" — only the
- * terminal `run` frame can. Those two are reported as zero here, not guessed.
+ * What a `state` frame can prove: the engine folds delete into a row's `done`,
+ * so `deleted` and `kept` are zero here rather than guessed.
  */
 function proofFromRows(rows: FileRow[]): ProofCounts {
 	let written = 0;
@@ -210,10 +200,9 @@ export function proofCounts(view: RunView): ProofCounts {
 	return view.proof;
 }
 
-/** Rows that stopped, with the reason the engine gave for each. */
 /**
- * The one sentence the live region says. File counts and the phase, never
- * bytes: a screen reader must not be read a 10 Hz byte counter.
+ * The one sentence the live region says: file counts and the phase, never
+ * bytes — a screen reader must not be read a 10 Hz byte counter.
  */
 export function runAnnouncement(view: RunView): string {
 	const o = view.overall;

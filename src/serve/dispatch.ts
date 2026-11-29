@@ -1,19 +1,8 @@
 /**
- * `type` -> handler, and the one-answer rule.
+ * `type` -> handler with the one-answer rule: one `answer` frame per `id`, throws too.
  *
- * EVERY command produces exactly ONE `answer` frame for its `id`, including on
- * throw. That single rule is what stops the UI having a spinner that never ends
- * — so it is enforced here, in one place, rather than trusted to fifteen
- * handlers.
- *
- * A handler returns the `data` for its answer, or throws. Throwing is the
- * failure channel: `describeError` turns it into a sentence plus a fix, and a
- * stack trace never reaches the wire.
- *
- * THE SAFETY SPINE lives in `dupes.apply` / `purge.apply`: they never accept a
- * path. They accept opaque keys the engine issued, look them up in the
- * pending-action register, and refuse the WHOLE call if any key is unknown —
- * there is no partial delete.
+ * A handler returns its answer's `data` or throws; `describeError` turns a throw
+ * into a sentence plus a fix.
  */
 import { dirname, join } from "node:path";
 import * as v from "valibot";
@@ -176,12 +165,8 @@ async function readFreeSpace(
 // --- shared helpers ---------------------------------------------------------
 
 /**
- * Capture an `Output` instead of printing it.
- *
- * The CLI's `doctor`, `status` and `db` are written against `Output`; `serve`
- * reuses those functions rather than reimplementing their checks, and captures
- * their JSON payload instead of their prose. Nothing is written to stdout by
- * this object — the wire is untouched.
+ * Capture an `Output` instead of printing it: `serve` reuses the CLI's `doctor`,
+ * `status` and `db` for their checks, not their prose, and writes nothing to stdout.
  */
 export interface Capture {
   output: Output;
@@ -246,15 +231,9 @@ interface GatherResult {
 }
 
 /**
- * Walk the selected devices and classify what comes back.
- *
- * Mirrors `gather()` in `src/cli/commands/scan.ts` and `src/tui/runner.ts` — the
- * same walk, the same rule that a device with no configured roots is skipped
- * rather than being an excuse to scan all of /sdcard.
- *
- * A skipped device is still skipped — but no longer SILENTLY. It comes back as
- * a warning, because "copied nothing" reported as success is the one answer a
- * pull must never give.
+ * A device with no configured roots is skipped, never an excuse to walk all of
+ * /sdcard — and it comes back as a warning, because "copied nothing" reported as
+ * success is the one answer a pull must never give.
  */
 async function gatherCandidates(
   adb: Adb,
@@ -297,21 +276,10 @@ function withoutMarkers(candidate: Candidate): Candidate {
 }
 
 /**
- * A plan is only as fresh as the filesystem it describes.
+ * `planPurge` trusts the journal's stored hash, so a hand-deleted drive copy would
+ * still be offered for deletion; one local `stat` re-checks each candidate.
  *
- * `planPurge` trusts the journal's stored hash unless `verifyHash` is set, so a
- * drive copy deleted by hand since the transfer would still be offered for
- * deletion, and the plan would describe a file that no longer exists. The check
- * is one local `exists()` per candidate. It costs microseconds and reads the
- * local disk, so it cannot lie about it.
- *
- * Anything whose drive copy is gone is REFUSED, not dropped. A silent removal
- * would make the plan's counts disagree with what the person is looking at, and
- * "why is this file not in the list?" deserves an answer.
- *
- * The phone side is not checked here: `adb` has no cheap batch stat on this
- * path, and a file that has genuinely gone from the phone fails harmlessly at
- * `applyPurge`. `verifyHash: true` does check it, by re-reading both ends.
+ * A missing or unreadable copy is refused, not dropped, so the plan explains itself.
  */
 export async function withFreshDriveCopies(
   plan: PurgePlan,
@@ -358,8 +326,6 @@ function parseSince(raw: string | undefined): number | undefined {
 }
 
 /**
- * Apply `show` / `since` to a scan.
- *
  * `scan` refuses to accept an argument it does nothing with: a silently ignored
  * filter is how someone concludes the phone is empty.
  */
@@ -395,11 +361,8 @@ function rootsFor(resolved: ResolvedConfig): string[] {
 }
 
 /**
- * The advice for `overwrite`.
- *
- * The engine never overwrites: `matchArchive` reports a same-name/different-size
- * file as a collision and skips it, so a re-download can never replace an
- * archive copy. Saying so beats accepting a flag that does nothing.
+ * The engine never overwrites: a same-name/different-size file is reported as a
+ * collision and skipped, so a re-download never replaces an archive copy.
  */
 function refuseOverwrite(command: string): never {
   throw usageError(
@@ -667,10 +630,8 @@ const handlerTable = {
         space,
         onDisk,
       });
-      // `buildPlan` only ever sees the candidates it was handed, so a device
-      // that contributed none is invisible to it. The gather warnings are the
-      // other half of the picture, and they ride in a COPY of the plan: the
-      // plan object is the frame, and the frame has to say why it is empty.
+      // `buildPlan` cannot see a device that contributed no candidates, so the
+      // gather warnings ride in a copy of the plan: the frame must say why it is empty.
       const plan: PlanResult = {
         ...planned,
         warnings: [...planned.warnings, ...gathered.warnings],
@@ -698,11 +659,9 @@ const handlerTable = {
     // A copy writes new files onto the drive, so a cached walk is stale from
     // here on. Cheap to drop, expensive to trust.
     ctx.scans.invalidate();
-    // A config check — no scan, no journal, no run. A device with no source
-    // folders has nothing to copy, and a run that "succeeds" having copied
-    // nothing is worse than a refusal. ONE configured device is enough: a run
-    // that legitimately finds no NEW files must still start, because resume and
-    // journal reconciliation live inside it.
+    // A device with no source folders has nothing to copy, and a run that
+    // "succeeds" copying nothing is worse than a refusal — but one configured
+    // device is enough, since resume and reconciliation live inside the run.
     const devices = await selectReady(adb, args.device);
     const anyRoots = devices.some(
       (device) => (resolved.config.devices[device.id]?.roots ?? []).length > 0,
@@ -1160,12 +1119,8 @@ const handlerTable = {
   },
 
   /**
-   * What the DRIVE's trash is still holding.
-   *
-   * This is the missing half of "reclaimable": `dupes.apply` moves a duplicate
-   * to `.portage/trash/<date>/`, and on the same drive that frees nothing. The
-   * number this returns is the space that is actually waiting to be freed, so a
-   * screen can stop implying a move is a reclaim.
+   * `dupes.apply` moves a duplicate to `.portage/trash/<date>/`, which on the same
+   * drive frees nothing; this number is the space really waiting to be freed.
    */
   "trash.status": async (_args: unknown, ctx: ServeContext) => {
     const resolved = await ctx.resolveConfig();
@@ -1216,12 +1171,9 @@ const handlerTable = {
   },
 
   /**
-   * Permanently delete the trash. THE one irreversible delete in this app.
-   *
-   * The same spine as every other destructive call: the day folders come from a
-   * pending record the engine issued, the whole call is refused if any requested
-   * folder is not in that record, and `confirm` must equal the record id. A
-   * mismatched confirm re-asks rather than acting.
+   * THE one irreversible delete: the day folders come from a pending record the
+   * engine issued, any requested folder absent from it refuses the whole call, and
+   * `confirm` must equal the record id.
    */
   "trash.empty": async (args: ArgsFor<"trash.empty">, ctx: ServeContext) => {
     const entry = ctx.pending.get(args.trashId);
@@ -1339,13 +1291,9 @@ const handlerTable = {
   },
 
   /**
-   * Put moved files back where they came from. THE undo.
-   *
-   * Safe by construction, not by confirmation: it only ever moves a file the
-   * engine itself put in the trash, it verifies the trash file and the original
-   * path on disk, and it REFUSES rather than overwrite a file that has since
-   * appeared where the old one belongs. So no typed-word sheet — a restore that
-   * cannot destroy anything does not need one.
+   * THE undo, safe by construction: it only moves a file the engine itself trashed,
+   * verifies both ends on disk, and refuses rather than overwrite a file that has
+   * since reappeared — so no typed-word sheet is needed.
    */
   "trash.restore": async (args: ArgsFor<"trash.restore">, ctx: ServeContext) => {
     const resolved = await ctx.resolveConfig();
@@ -1476,11 +1424,8 @@ export interface DispatchOutcome {
 }
 
 /**
- * One line in, exactly one `answer` out.
- *
- * Every path through this function — junk, a bad envelope, an unknown type, bad
- * args, a thrown handler — ends at an `answer` frame. Never a stack trace, and
- * never silence.
+ * Every path through here — junk, a bad envelope, an unknown type, bad args, a
+ * thrown handler — ends at an `answer` frame: never a stack trace, never silence.
  */
 export async function dispatch(
   line: string,

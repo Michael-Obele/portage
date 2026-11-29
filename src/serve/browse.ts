@@ -1,16 +1,8 @@
 /**
- * Browsing the phone.
+ * Browsing the phone via `adb shell find`: one level, or a depth-limited tree.
  *
- * One level, or a depth-limited tree, from `adb shell find`. The quoting is the
- * apull script's `sq()` — single-quote, with an embedded quote written as
- * `'\''` — because that quoting is already tested against real filenames with
- * spaces, brackets and apostrophes, and inventing a second scheme here is how a
- * browser silently lists the wrong directory.
- *
- * Paths are ALWAYS the paths adb sees. A path that looks like the desktop's
- * MTP/GVFS mount is refused with the same advice `docs/apull.md` gives, because
- * handing that mount to adb is the single most common "failed to stat remote
- * object" mistake.
+ * Paths are always the paths adb sees; a desktop MTP/GVFS mount is refused
+ * before any adb call — the classic "failed to stat remote object".
  */
 import type { Adb } from "#lib/device/adb.ts";
 import { quoteShellArg, stripCR } from "#lib/util/spawn.ts";
@@ -30,11 +22,8 @@ export const MOUNT_FIX =
   "Browse /sdcard to find the real path";
 
 /**
- * Is this a file-manager mount rather than a phone path?
- *
- * Covers the decoded GVFS shape (`/run/user/1000/gvfs/mtp:host=…`), the `mtp:`
- * scheme a file manager hands out, and a `%3A` remnant left over from a path
- * that was URL-encoded and then partly decoded.
+ * Shape of a desktop mount: decoded GVFS (`/run/user/1000/gvfs/mtp:host=…`), the
+ * `mtp:` scheme, or a `%3A` remnant from a partly decoded URL.
  */
 export function isMountPath(path: string): boolean {
   return (
@@ -136,11 +125,9 @@ export async function browseLevel(
 }
 
 /**
- * A depth-limited tree under `path`.
- *
- * The root itself is not an entry — the frame carries it as `path` — so what
- * comes back is exactly the descendants, each with its depth and, for a file,
- * its size on the device.
+ * A depth-limited tree under `path`. The root itself is not an entry — the frame
+ * carries it as `path` — so the result is exactly the descendants, with depth and
+ * size.
  */
 export async function browseTree(
   adb: Adb,

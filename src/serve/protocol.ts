@@ -1,21 +1,8 @@
 /**
- * The wire protocol: one JSON object per line, both directions.
+ * The wire protocol: one JSON object per line, both directions, strict both ways.
  *
- * Everything above this file is a view. This file is the contract, and two
- * rules from `architecture.md` are load-bearing:
- *
- *  1. `v` is the protocol version. A mismatch is a fatal handshake error, not
- *     something to paper over.
- *  2. Validation is STRICT. An unknown key in a command rejects the command; it
- *     is never a silently dropped field. A typo must not become a no-op.
- *
- * The payloads are the ENGINE'S OWN objects (`Candidate`, `PlanResult`,
- * `Volume`, `EngineSummary`, the view's `FileRow`/`Overall`/`DeviceRow`). They
- * are imported and referenced, never restated: `enginePayload` keeps the fields
- * in exactly one place while still giving every frame a schema. Restating them
- * here is how the app and the engine drift apart.
- *
- * Nothing in this file prints. stdout is the wire.
+ * A `v` mismatch is fatal and an unknown command key rejects the command, never a
+ * no-op. Payloads are the engine's own types, and nothing here prints.
  */
 import * as v from "valibot";
 
@@ -37,11 +24,8 @@ import type { PurgeCandidate } from "#lib/xfer/purge.ts";
 export const PROTOCOL_VERSION = 1;
 
 /**
- * A payload whose shape IS an engine type.
- *
- * The schema exists so every frame can be parsed and validated as a whole; the
- * FIELDS live in the engine and are imported, so a renamed field in the engine
- * changes the frame's type here instead of silently diverging from it.
+ * The schema validates the frame as a whole; the fields live in the engine type,
+ * so a renamed field changes this frame's type instead of drifting from it.
  */
 export function enginePayload<T>(label: string) {
   return v.custom<T>(() => true, label);
@@ -50,12 +34,8 @@ export function enginePayload<T>(label: string) {
 // --- the error shape --------------------------------------------------------
 
 /**
- * What a failure looks like on the wire.
- *
- * `fix` is the one line a person can act on ("plug in a phone and accept the RSA
- * prompt"), and it is always present — an empty string when there is nothing to
- * suggest, because a missing key and "no advice" must not look the same to a
- * renderer. A stack trace never travels here.
+ * `fix` is always present — empty when there is no advice — because a missing key
+ * and "no advice" must not look the same, and a stack trace never travels here.
  */
 export const ErrorShapeSchema = v.strictObject({
   code: v.number(),
@@ -84,11 +64,8 @@ const jobsSchema = v.optional(
 );
 
 /**
- * Every command's `args`.
- *
- * The keys here ARE the command list. A type absent from this map is answered
- * with `ok: false` and the list of what exists, so a typo from the UI is
- * readable rather than a hang.
+ * The keys here are the command list; a type absent from this map is answered
+ * with `ok: false` and the list of what exists, so a UI typo is readable.
  */
 export const ArgsSchemas = {
   "volumes.list": EmptyArgs,
@@ -170,11 +147,8 @@ export const ArgsSchemas = {
     refresh: v.optional(v.boolean(), true),
   }),
   /**
-   * Stop a running scan.
-   *
-   * A scan is backgrounded precisely so this line can be read at all: while a
-   * command is being awaited the loop reads nothing else, which is why an
-   * in-flight whole-drive scan used to look like a dead app.
+   * A scan is backgrounded precisely so this line can be read: an awaited
+   * whole-drive scan would look like a dead app.
    */
   "dupes.cancel": v.strictObject({
     scanId: v.optional(v.string()),
@@ -199,11 +173,9 @@ export const ArgsSchemas = {
   }),
 
   /**
-   * What the drive's trash is still holding.
-   *
-   * A duplicate is MOVED to `.portage/trash/<date>/`, which frees nothing on the
-   * same drive. This is the read that lets a screen say how much space is
-   * waiting to be freed, and `trash.empty` is the one permanent delete.
+   * A duplicate is moved to `.portage/trash/<date>/`, freeing nothing on the same
+   * drive; this is the read that says how much is waiting, and `trash.empty` is
+   * the one permanent delete.
    */
   "trash.status": EmptyArgs,
   "trash.empty": v.strictObject({
@@ -221,12 +193,9 @@ export const ArgsSchemas = {
   }),
 
   /**
-   * Put a moved file back where it came from. THE undo.
-   *
-   * Keys only, from the engine's own move list: a renderer that types a path
-   * cannot make the engine write to it. No typed-word gate — this call is the
-   * inverse of a delete — but it never overwrites: a file that reappeared at the
-   * original path is refused, not replaced.
+   * THE undo: keys only, from the engine's own move list, so a typed path cannot
+   * make the engine write. No typed-word gate — this is the inverse of a delete —
+   * but it never overwrites: a file that reappeared is refused, not replaced.
    */
   "trash.restore": v.strictObject({
     keys: v.pipe(
@@ -347,11 +316,8 @@ export const RunFrameSchema = v.strictObject({
 });
 
 /**
- * The duplicate report, with an opaque KEY per member.
- *
- * `key` is the whole point: the UI sends keys back, never paths, so a buggy or
- * compromised renderer cannot construct a delete set. The engine maps keys to
- * the paths it already holds in its pending-action register.
+ * The duplicate report, with an opaque `key` per member: the UI sends keys back,
+ * never paths, so a buggy renderer cannot construct a delete set.
  */
 export const WireDupeMemberSchema = v.strictObject({
   key: v.string(),
@@ -377,11 +343,8 @@ export const WireDupeGroupSchema = v.strictObject({
 export type WireDupeGroup = v.InferOutput<typeof WireDupeGroupSchema>;
 
 /**
- * How a scan reached the filesystem.
- *
- * `via: "glob"` is the built-in walker: correct, and 40x slower on a FUSE mount
- * (`Bun.Glob` over the real archive measured 178 s against 4 s for relative
- * descent). A screen that shows a three-minute scan must be able to say why.
+ * How a scan reached the filesystem. `via: "glob"` is the built-in walker:
+ * correct, and 40x slower on a FUSE mount (178 s against 4 s, measured).
  */
 export const ScanIoSummarySchema = v.strictObject({
   via: v.picklist(["scanner", "glob"]),
@@ -508,11 +471,8 @@ export const BrowseFrameSchema = v.strictObject({
 });
 
 /**
- * The confirmation gate. Emitted BEFORE anything moves.
- *
- * `actionId` is the id of the engine result the keys came from, and `confirm`
- * on the follow-up call must equal it. The paths here are the engine's own
- * strings, so what the sheet shows and what moves are the same list.
+ * The confirmation gate, emitted before anything moves: `confirm` on the
+ * follow-up call must equal `actionId`, and the paths are the engine's own.
  */
 export const NeedsConfirmFrameSchema = v.strictObject({
   ...frameHeader("needsConfirm"),
@@ -663,10 +623,8 @@ export function describeFileEvent(event: FileEvent): string {
 }
 
 // --- frame payloads, for the writers ----------------------------------------
-//
-// The `v`/`type` head of a frame is the writer's job, so a writer takes the
-// payload only. Deriving these means a writer cannot invent a field the schema
-// would reject, and a schema change updates the writer's signature for free.
+// The `v`/`type` head is the writer's job, so these derive everything else: a
+// writer cannot invent a field the schema would reject.
 
 export type ReadyFramePayload = Omit<
   v.InferOutput<typeof ReadyFrameSchema>,

@@ -1,19 +1,8 @@
 /**
  * The moves this engine made into the trash, so they can be put back.
  *
- * The reason undo has to live here: a probe of the real drive found that
- * `applySelection` MOVES a file to `.portage/trash/<day>/` and keeps no record
- * of where it came from. The trash preserved the bytes (hash-verified), so the
- * information was never lost — only unrecorded.
- *
- * Keys, never paths, for the same reason as `pending`: the renderer asks to
- * restore `r7`, and the engine decides what that is. A buggy UI cannot name a
- * path to write to.
- *
- * In memory, for the life of the engine process, and capped. That is honest:
- * the app's own scan ids also die with the process, and the files themselves are
- * still in `.portage/trash/<day>/` for a manual move back. Persisting this would
- * add a second store beside the journal for a UI convenience.
+ * Keys, never paths: the renderer names `r7` and the engine resolves it. In
+ * memory and capped; the files stay in `.portage/trash/<day>/` for manual undo.
  */
 
 /** One file this engine moved into the trash. */

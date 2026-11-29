@@ -1,9 +1,7 @@
 /**
- * Eligibility rules, path safety, config precedence, and argument parsing.
- *
- * These are the pure functions. They carry the rules that decide what Portage
- * is even allowed to touch, so they are tested directly rather than through the
- * CLI — a rule that is only tested end-to-end is a rule that breaks quietly.
+ * Eligibility rules, path safety, config precedence, argument parsing. These pure
+ * functions decide what Portage may touch, so they are tested directly: a rule only
+ * tested end-to-end is a rule that breaks quietly.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -192,11 +190,8 @@ describe("path safety", () => {
 
 describe("the #lib alias boundary", () => {
   test("a module the other package imports does not use #lib", () => {
-    // `#lib/*` means `./src/*` in the root package and `./src/lib/*` in
-    // `apps/desktop`. Resolution follows the IMPORTING file's package, so a
-    // `#lib` specifier inside a file the root suite imports would silently load
-    // a different module than it does in the app. These are exactly the files
-    // that cross the boundary today.
+    // `#lib` resolves per package, so a specifier in a file the root suite imports would
+    // load the engine's module instead. These are the files that cross the boundary.
     const crossing = [
       "apps/desktop/src/lib/engine/protocol.ts",
       "apps/desktop/src/lib/util/relative-time.ts",
@@ -447,10 +442,8 @@ describe("link speed", () => {
 });
 
 // --- finding adb without a login shell --------------------------------------
-//
-// A desktop launch inherits the session PATH and never reads `.bashrc`, so the
-// only reason adb works here at all is the SDK search. These tests keep that
-// true: the sandboxed PATH resolves nothing, and the folder does the work.
+// A desktop launch inherits the session PATH and never reads `.bashrc`, so the SDK search
+// is the only reason adb resolves here; the sandboxed PATH resolves nothing.
 
 describe("resolveAdbBinary", () => {
   /** A throwaway HOME holding an executable at a relative path. */

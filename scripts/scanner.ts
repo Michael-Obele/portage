@@ -1,17 +1,7 @@
 /**
- * Build the Rust scanner and put it where the engine looks for it.
- *
- * `crates/portage-scan` is the walker and digester: 4.1 s over the real 2 TB
- * archive against 178.5 s for the built-in JavaScript walker, because it descends
- * by relative path and JavaScript has no `openat`. It is a separate binary on
- * purpose — a process that `chdir`s is how GNU find does the same tree in 2.5 s.
- *
- * The engine finds it in three places, tried in this order (see
- * `src/dedupe/scanner.ts`): `$PORTAGE_SCAN`, next to the engine binary, then
- * `crates/portage-scan/target/release`. This script produces the first two.
- *
- * Run from the repo root: `bun run build:scanner`. `SKIP_BUILD=1` restages an
- * existing binary instead of rebuilding it.
+ * Builds crates/portage-scan and stages it to dist/portage-scan, where the engine
+ * looks before crate paths; search order lives in `src/dedupe/scanner.ts`.
+ * `SKIP_BUILD=1` restages the existing binary instead of rebuilding it.
  */
 /// <reference types="bun" />
 import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs';

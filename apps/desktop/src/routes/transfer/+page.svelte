@@ -1,17 +1,9 @@
 <script lang="ts">
 	/**
-	 * Transfer — the claim made visible while it happens.
-	 *
-	 * This screen reads `run.view` and nothing else. Every rate, every ETA and
-	 * every percentage in it came out of a frame; the reducers already did the
-	 * arithmetic, and a second opinion computed here would eventually disagree
-	 * with the journal. The only thing this screen adds is TIME: a rolling set of
-	 * local samples so the rate chart has a shape, which are copies of the two
-	 * rates each frame carried.
-	 *
-	 * The run starts here only because the Plan screen sent an intent in the URL
-	 * — `mode` is the marker. Arriving at `/transfer` without one and with no run
-	 * in flight says "nothing to move" instead of inventing work.
+	 * Transfer — the claim made visible while it happens. Everything comes out of
+	 * `run.view`, i.e. of frames: a second opinion computed here would eventually
+	 * disagree with the journal. The screen adds only TIME (rate samples for the
+	 * chart). A run starts only when the Plan screen put an intent in the URL.
 	 */
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -54,11 +46,9 @@
 	import { screens } from '#lib/state/screens.svelte.ts';
 
 	/**
-	 * Everything except the clock lives in a module store (see
-	 * `lib/state/screens.svelte.ts`), so leaving this tab and coming back shows
-	 * the same run instead of an empty screen.
-	 *
-	 * `now` stays local on purpose: it is a ticking value, not state to keep.
+	 * Everything but the clock lives in a module store (see
+	 * `lib/state/screens.svelte.ts`), so leaving this tab and returning shows the same
+	 * run. `now` stays local: it is a ticking value, not state to keep.
 	 */
 	const screen = screens.transfer;
 	const starting = $derived(screen.starting);
@@ -83,30 +73,22 @@
 			app.connection !== 'mock'
 	);
 	/**
-	 * The run names its own devices; one that is no longer ready is the cable.
-	 * The banner says what the engine will actually do about it: nothing, until a
-	 * file boundary.
+	 * The run names its own devices; one that is no longer ready is the cable. The
+	 * engine does nothing about it until a file boundary.
 	 */
 	const deviceLost = $derived(view.devices.some((device) => !device.ready));
 	const views = $derived(rowViews(view.rows, now));
 	const stalled = $derived(stalledSentence(views));
 
 	/**
-	 * What the engine is doing right now.
-	 *
-	 * `run.announcement` is the screen-reader string: produced on events, and
-	 * throttled to one every five seconds so a reader is not spammed. That also
-	 * means it is EMPTY for the whole first file, which is why the old fallback
-	 * — "Waiting for the first frame." — sat underneath a hero visibly counting
-	 * bytes and a 6 % progress bar. When there is nothing to announce, say what
-	 * the numbers already show instead of contradicting them.
+	 * `run.announcement` is produced on events and throttled to one every five
+	 * seconds, so it is empty for the whole first file. When there is nothing to
+	 * announce, say what the numbers already show instead of contradicting them.
 	 */
 	const statusLine = $derived.by((): string => {
-		// Terminal and paused states outrank the announcement. The announcement is
-		// only refreshed when frames arrive, so after the engine dies it keeps
-		// printing the last "Copying…" sentence forever — the one case where a
-		// stale line actively misleads. The wording here is deliberately not the
-		// header's: the header states the fact, this line states its consequence.
+		// Terminal and paused states outrank the announcement: it is only refreshed on
+		// frames, so a dead engine keeps printing "Copying…" forever. This line states
+		// the consequence where the header states the fact.
 		if (interrupted) return 'Stopped mid-run — no more frames are arriving.';
 		if (ended) return 'Nothing further will change.';
 		if (view.overall.paused) {
@@ -149,24 +131,15 @@
 	}
 
 	/**
-	 * Ask the engine to start.
-	 *
-	 * The plan is requested first for one reason only: its filenames make the
-	 * starting skeleton say what is about to move. A plan that names nothing
-	 * stops here — starting a run with no files would be a run that does nothing
-	 * slowly.
-	 *
-	 * The per-run counters are cleared by the caller BEFORE `pull.start` goes
-	 * out: the engine writes frames before it answers, so clearing them here
-	 * would wipe the first frames of the run just begun.
+	 * The plan is requested first only so its filenames can fill the starting
+	 * skeleton; a plan that names nothing stops here. Per-run counters are cleared
+	 * by the caller BEFORE `pull.start`, because the engine writes frames before it
+	 * answers.
 	 */
 	async function begin(wanted: PullIntent): Promise<void> {
-		// The promise is made on the Plan screen. This URL can be reached without
-		// ever having seen it — a bookmark, a reload, a Back button — so an
-		// unacknowledged delete-after-verify run goes back to the screen that
-		// explains it rather than starting one. A fixture is exempt: it cannot
-		// delete anything, and gating it would make the screen unreachable from
-		// `?mock=`, which is how it gets tested.
+		// A bookmark or reload reaches this URL without ever seeing Plan's
+		// consent: send an unacknowledged delete run back there. Fixtures are
+		// exempt, or `?mock=` could not reach the screen.
 		if (
 			!app.usingMock &&
 			wanted.mode === 'delete-after-verify' &&
@@ -236,22 +209,14 @@
 	});
 
 	/**
-	 * Start the run the URL asked for, once — and only once the shell has chosen
-	 * its port.
-	 *
-	 * A request sent straight from `onMount` leaves before the shell has picked
-	 * between a real engine and a fixture, so it would fail against nothing and
-	 * open the screen on a failure band it has not earned.
+	 * Once the shell has picked its port: `onMount` would fire before the choice
+	 * between a real engine and a fixture, and open on an unearned failure band.
 	 */
 	let began = $state(false);
 
 	/**
-	 * The intent URL this screen has already acted on.
-	 *
-	 * `began` is per-mount so a fresh visit re-evaluates, but the marker is not:
-	 * coming BACK to a URL whose pull has already run must not silently start it
-	 * again. The Plan screen clears this marker when a person actually asks for a
-	 * new pull, so a real click is never mistaken for a back-navigation.
+	 * Unlike `began`, this marker outlives the mount: coming back to a URL whose pull
+	 * already ran must not start it again. Only a real click on Plan clears it.
 	 */
 	$effect(() => {
 		if (began) return;
@@ -269,11 +234,9 @@
 		// One run at a time: the engine refuses a second one, and a reload must
 		// not restart a run that is already going.
 		if (viewIsLive(run.view)) return;
-		// The counters are per-run but this store outlives the screen, so an
-		// ended run from an earlier visit would otherwise be the last thing a
-		// later intent ever saw. Clear them BEFORE the engine is asked: frames
-		// precede answers, so clearing after `pull.start` resolves wipes the new
-		// run's first frames.
+		// The store outlives the screen, so an ended run from an earlier visit would be
+		// the last thing a later intent saw. Clear BEFORE asking: frames precede
+		// answers, so clearing after `pull.start` resolves wipes the new run's frames.
 		run.beginRun();
 		screen.firstVerifyAt = null;
 		void begin(intent);
@@ -338,17 +301,9 @@
 	{:else}
 		<TransferHero overall={view.overall} proof={view.proof} settled={ended} />
 
-		<!-- Visible only. The window's one live region is in the layout, fed by
-		     this same string and throttled to one announcement every five
-		     seconds; a second `aria-live` here would say every status change
-		     twice. Never bytes: a screen reader must not be read a 10 Hz
-		     counter.
-
-		     The fallback is NOT "waiting for the first frame" by default. An
-		     announcement is only produced on events, so mid-file the string is
-		     still empty while the hero above is visibly counting bytes — the
-		     screen contradicted itself. When there is nothing to announce, say
-		     what the numbers already show. -->
+		<!-- Visible only: the layout owns the one live region, fed by this same
+		     string, so a second `aria-live` would announce every change twice. Never
+		     bytes: a screen reader must not be read a 10 Hz counter. -->
 		<p class="flex flex-wrap items-baseline gap-2 text-body text-foreground">
 			<span class="text-muted-foreground">Status</span>
 			<span>{statusLine}</span>
@@ -392,11 +347,8 @@
 			<TransferRows rows={views} loading={false} />
 		{/if}
 
-		<!-- The chart is a diagnostic, not the headline: a two-second-old run
-		     does not need a line graph above the list of files it is copying.
-		     It used to sit between the hero and the rows, which pushed the one
-		     question this screen answers — what is it doing right now — below
-		     the fold. Collapsed by default, and still one keyboard press away. -->
+		<!-- The chart is a diagnostic, not the headline: above the rows it pushed
+		     "what is it doing right now" below the fold. Collapsed, one keypress away. -->
 		<details class="rounded-surface border border-border bg-card px-4 py-3">
 			<summary class="cursor-pointer text-label text-muted-foreground">
 				Throughput chart — instant versus average over the run

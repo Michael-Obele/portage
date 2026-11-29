@@ -1,10 +1,7 @@
 /**
- * The transport interface.
- *
- * Two implementations — `adb` (primary) and `rsync` (fallback) — behind one
- * contract. The engine, the state machine, and the verification gate know
- * nothing about which one is running, which is why swapping them is a config
- * value rather than a rewrite.
+ * The transport interface. One contract behind `adb` (primary) and `rsync`
+ * (fallback), so the engine and the verification gate never learn which is
+ * running — swapping them is a config value, not a rewrite.
  */
 
 export interface CopyRequest {
@@ -46,11 +43,9 @@ export interface Transport {
   available(deviceId: string): Promise<TransportVerdict>;
   copy(req: CopyRequest): Promise<CopyOutcome>;
   /**
-   * Delete the phone copy.
-   *
-   * Only ever called by the explicit delete step, never by `copy`. Keeping it
-   * on the interface but out of `copy` is what makes "deleting is not a side
-   * effect of copying" a structural property rather than a promise.
+   * Delete the phone copy — called only by the explicit delete step, never by
+   * `copy`. Keeping it off `copy` makes "deleting is not a side effect" a
+   * structural property rather than a promise.
    */
   removeSource(serial: string, srcPath: string): Promise<boolean>;
 }

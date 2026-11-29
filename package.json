@@ -19,6 +19,7 @@
     "dev": "bun --watch src/serve/main.ts",
     "test": "bun test --preload ./scripts/preload.ts",
     "typecheck": "tsc --noEmit",
+    "comments": "bash scripts/check-comments.sh",
     "build": "bun run scripts/build.ts",
     "build:scanner": "bun run scripts/scanner.ts"
   },

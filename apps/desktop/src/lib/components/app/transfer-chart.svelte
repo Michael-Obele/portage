@@ -1,22 +1,9 @@
 <script lang="ts">
 	/**
-	 * Instant versus average, over the run.
-	 *
-	 * Its job is to show whether the cable is dying and how far the average has
-	 * drifted — so it is two lines, one y axis, horizontal rules only, and no
-	 * animation. (An animated chart about throughput is a chart about animation.)
-	 *
-	 * Three rules from `design.md` are load-bearing:
-	 *
-	 *  1. **A text summary line above it**, because a number in a sentence is
-	 *     what a person reads.
-	 *  2. **A data table behind a disclosure**, so the chart is never the only
-	 *     way to reach the numbers.
-	 *  3. **The series differ by line style as well as hue** — instant solid,
-	 *     average dashed — so the chart survives greyscale and forced colours.
-	 *
-	 * Samples come from `transfer-series.ts`: each one is a copy of the two rates
-	 * the frame already carried, so nothing here measures anything.
+	 * Instant versus average over the run: two lines, one y axis, rules only, no
+	 * animation. Series differ by line style as well as hue for greyscale, and a
+	 * text summary plus a table behind a disclosure mean the chart is never the
+	 * only way to the numbers. Samples are copied from the frame, never measured.
 	 */
 	import { LineChart } from 'layerchart';
 

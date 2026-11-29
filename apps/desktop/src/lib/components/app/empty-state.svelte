@@ -1,23 +1,9 @@
 <script lang="ts">
 	/**
-	 * Nothing here yet — and one way forward.
-	 *
-	 * Built on shadcn's `Empty`, not on a bespoke div. The registry component
-	 * already owns what an empty state is: it grows into the pane, centres its
-	 * block, and keeps the copy at a readable measure. Re-implementing that by
-	 * hand is how every screen grew its own slightly different void.
-	 *
-	 * Two deliberate overrides:
-	 *
-	 *  - LEFT-ALIGNED copy. `sera` centres and uppercases the title; this app's
-	 *    headings are sentence case and flush left on every other surface, so an
-	 *    empty state centred and shouting would be the one screen that disagrees.
-	 *  - `role="heading" aria-level={2}`. `EmptyTitle` renders a `<div>`, which
-	 *    would drop the state out of the page outline a screen reader walks.
-	 *
-	 * `action` is a label phrased as the OUTCOME ("Find your drive and phone"),
-	 * because a state has nothing to be done *to* it, only something to be done
-	 * about it. One action: two competing buttons mean the screen has none.
+	 * Nothing here yet — and one way forward, labelled as the OUTCOME: one action,
+	 * because two competing buttons mean the screen has none.
+	 * `Empty` is overridden twice: left-aligned sentence-case copy, and
+	 * `role="heading" aria-level={2}`, since `EmptyTitle` is a `<div>`.
 	 */
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {

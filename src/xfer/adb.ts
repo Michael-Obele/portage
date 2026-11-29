@@ -1,18 +1,8 @@
 /**
- * The primary transport: plain `adb`, with no phone-side install at all.
- *
- * Measured on the real hardware (2026-10-03), this is the fastest path
- * available and it costs nothing to set up:
- *
- *   adb pull, as reported          35.5–36.0 MB/s
- *   durable rate (1 GB conv=fsync)  27.6 MB/s  ← the honest ceiling
- *   3 concurrent pulls             40.8 MB/s  → jobs = 3
- *   adb exec-out (resume channel)   7.6–8.6 MB/s
- *   phone-side sha256sum (400 MB)   1372 ms
- *
- * `adb pull` has no resume and no checksum, which is why the engine supplies
- * both: resume past `resumeThreshold` via `adb exec-out tail -c`, and verify by
- * comparing the phone's own `sha256sum` against the local hash.
+ * The primary transport: plain `adb`, with no phone-side install. `adb pull` has
+ * neither resume nor checksum, so the engine supplies both — resume past
+ * `resumeThreshold` via `adb exec-out tail -c`, and verify by comparing the
+ * phone's `sha256sum` against the local hash.
  */
 
 import { createWriteStream } from "node:fs";
@@ -51,13 +41,9 @@ export class AdbTransport implements Transport {
   }
 
   /**
-   * Copy one file, resuming when that is genuinely faster than starting over.
-   *
-   * The resume threshold is a measured constant, not a guess:
-   *   resume costs bytes / 8.6 MB/s
-   *   re-pull costs size / 35.5 MB/s
-   * Break-even is at ~76 % complete. Below that, a fresh pull wins, and the
-   * partial is deleted rather than left to rot.
+   * Copy one file, resuming only past `resumeThreshold`. Break-even is ~76 %
+   * (resume at 8.6 MB/s vs re-pull at 35.5 MB/s); below it a fresh pull wins and
+   * the partial is deleted.
    */
   async copy(req: CopyRequest): Promise<CopyOutcome> {
     const destDir = dirname(req.destPath);
@@ -128,11 +114,9 @@ export class AdbTransport implements Transport {
   }
 
   /**
-   * Append the tail of the remote file to a partial on disk.
-   *
-   * `tail -c +N` is 1-based, which is why the offset is `partialBytes + 1`.
-   * Returns null when the append did not complete cleanly, so the caller falls
-   * back to a full pull rather than silently accepting a short file.
+   * Append the tail of the remote file to a partial. `tail -c +N` is 1-based, so
+   * the offset is `partialBytes + 1`. Returns null on an unclean append so the
+   * caller falls back to a full pull instead of accepting a short file.
    */
   private async resumeTail(req: CopyRequest): Promise<CopyOutcome | null> {
     const proc = await this.adb.execOutTail(
@@ -192,22 +176,10 @@ export class AdbTransport implements Transport {
 }
 
 /**
- * The fallback transport: rsync over an `adb forward` tunnel into Termux.
- *
- * Kept because it provides rsync's checksum machinery and a real POSIX tree.
- * It is not the default because both ways of starting sshd headlessly were
- * measured and found blocked:
- *
- *   - `run-as com.termux` sshd lands in the `runas_app` SELinux domain and
- *     **cannot read /sdcard** at all
- *   - the `RUN_COMMAND` intent is refused: `Requires permission
- *     com.termux.permission.RUN_COMMAND`
- *
- * So a working sshd needs a manual tap in the Termux app, per device, per
- * session — which is a real price for a fallback that plain `adb` does not ask
- * for. `-c --checksum-choice=xxh3` is mandatory here for the same reason it is
- * everywhere else: without it rsync trusts size+mtime, skips a destination
- * that is corrupt but looks identical, and then deletes the source.
+ * The fallback transport: rsync over an `adb forward` tunnel into Termux. Not the
+ * default — a headless sshd is blocked (SELinux, RUN_COMMAND), so it needs a
+ * manual tap per device. `-c --checksum-choice=xxh3` is mandatory: without it
+ * rsync trusts size+mtime, skips a corrupt-but-identical destination, then deletes.
  */
 export class RsyncTransport implements Transport {
   readonly name = "rsync" as const;

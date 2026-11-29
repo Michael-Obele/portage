@@ -1,17 +1,9 @@
 <script lang="ts">
 	/**
-	 * Which folders on a phone a pull copies from.
-	 *
-	 * The engine never guesses a source, so a phone with no roots makes an
-	 * empty plan and a run that reports success having copied nothing. The
-	 * consequence sentence therefore sits beside the list, not in a hint.
-	 *
-	 * The browser reads the `browse` FRAME, never the answer: the engine writes
-	 * the frame before it answers, and the answer's `entries` is a count — the
-	 * same mistake that once made a destination change read `undefined`.
-	 *
-	 * Focus trapping, Escape and focus returning to the trigger all come from
-	 * the shadcn Dialog primitives (bits-ui), not from hand-rolled keys.
+	 * Which folders on a phone a pull copies from. The engine never guesses a
+	 * source, so an empty list means a run that succeeds having copied nothing —
+	 * the consequence sentence sits beside the list. Read the `browse` FRAME,
+	 * never the answer's `entries` count.
 	 */
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
 	import Folder from '@lucide/svelte/icons/folder';

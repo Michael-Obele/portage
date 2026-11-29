@@ -1,10 +1,7 @@
 /**
- * E5: what remember_frame costs against the legacy Value path, for one 33,000-file
- * dupes frame. Runs the ignored Rust test and writes its numbers as a record.
- *
+ * E5: what remember_frame costs against the legacy Value path for one 33,000-file dupes
+ * frame. Writes no archive drive, so no mount guard; E5 decides nothing (R5.6).
  * Usage: bun scripts/bench/e5-frames.ts
- *
- * No archive drive is written, so no mount guard runs. E5 decides nothing (R5.6).
  */
 import { join } from "node:path";
 import { writeRecord } from "./record.ts";

@@ -1,27 +1,9 @@
 <script lang="ts">
 	/**
-	 * Purge — free the phone of the copies the drive already holds.
-	 *
-	 * The engine decides what is safe: `purge.plan` answers with an eligible
-	 * candidate per file it can vouch for and a refused row per file it cannot,
-	 * each carrying its reason. This screen never computes a delete set of its
-	 * own; it lists the engine's and lets a person narrow it to a set of opaque
-	 * keys.
-	 *
-	 * Where the data comes from:
-	 *
-	 *  - The plan is the `purgePlan` FRAME. `purge.plan`'s answer is a tally
-	 *    (`{planId, eligible, refused, bytesReclaimed}`), so the candidates, the
-	 *    refusals and the total are all read from the frame, exactly as Plan
-	 *    reads the `plan` frame and Duplicates reads the `dupes` frame.
-	 *  - The confirmation is the `needsConfirm` FRAME, written before its answer,
-	 *    carrying the engine's own path list. The follow-up call sends
-	 *    `confirm: planId`; the sheet collects the typed word, the engine
-	 *    compares its own pending id.
-	 *
-	 * Nothing here auto-plans. A plan walks the journal and may re-read hashes at
-	 * both ends, which on a phone means real minutes, so it happens when the
-	 * person asks for it.
+	 * Purge — free the phone of the copies the drive already holds. The engine
+	 * decides what is safe; this screen never computes a delete set, it lists the
+	 * engine's and lets a person narrow it to opaque keys. Nothing auto-plans: a
+	 * plan may re-read hashes on a phone, which means real minutes.
 	 */
 
 	import ConfirmSheet from '#lib/components/app/confirm-sheet.svelte';
@@ -56,12 +38,9 @@
 	import { ageOf } from '#lib/util/relative-time.ts';
 
 	/**
-	 * The plan lives in a module store (see `lib/state/screens.svelte.ts`), so a
-	 * tab click no longer throws away a check that re-read both ends of every
-	 * file. Reads are aliases; writes go through `screen.`.
-	 *
-	 * `plannedAt` is the clock that distinguishes "Check again" from a dead
-	 * button, and it belongs with the plan it describes.
+	 * In a module store (see `lib/state/screens.svelte.ts`): a tab click must not
+	 * throw away a check that re-read both ends of every file. Reads are aliases;
+	 * writes go through `screen.`.
 	 */
 	const screen = screens.purge;
 	/** The last plan. Every number on the screen comes from this frame. */
@@ -85,11 +64,7 @@
 		pendingConfirm === null || plan === null ? null : confirmFacts(pendingConfirm, plan, selection)
 	);
 
-	/**
-	 * A dead engine is a condition of the world, not an event to copy into state:
-	 * deriving it means a skeleton can never keep shimmering over an engine that
-	 * has already exited.
-	 */
+	/** A dead engine is a condition of the world, derived — never copied into state. */
 	const engineStopped = $derived(app.connection === 'stopped');
 	const busy = $derived(planning && !engineStopped);
 
@@ -113,12 +88,8 @@
 	const clockNow = createNow();
 
 	/**
-	 * `2 minutes ago` — the question a re-check answers.
-	 *
-	 * The wall clock is still here, in the row's `title`: "checked at 14:32:07"
-	 * reads as a fact but answers nothing, while "checked 2 minutes ago" is what
-	 * decides whether pressing Check again is worth it. It ticks, so it cannot
-	 * drift into a lie while the screen sits open.
+	 * "2 minutes ago" decides whether Check again is worth pressing; the wall clock
+	 * stays in the row's `title`. It ticks, so it cannot drift while the screen sits open.
 	 */
 	const checkedAge = $derived(
 		plannedAt === null ? '' : ageOf(plannedAt.getTime(), clockNow.now)
@@ -182,10 +153,7 @@
 		}
 	}
 
-	/**
-	 * The first `purge.apply`: no `confirm`, so the engine answers with the
-	 * `needsConfirm` frame, which is what opens the sheet.
-	 */
+	/** No `confirm`, so the engine answers with the `needsConfirm` frame that opens the sheet. */
 	async function requestDelete(): Promise<void> {
 		const current = plan;
 		if (current === null || deleteDisabled) return;
@@ -258,7 +226,6 @@
 			screen.applying = false;
 		}
 	}
-
 </script>
 
 <PageHeader title="Purge" {summary}>
@@ -397,10 +364,8 @@
 	{/if}
 
 	{#if plan !== null && plan.eligible.length > 0}
-		<!-- Sticky, because a purge plan is 57 rows on a real phone: an action bar
-		     at the end of that list is a decision the person has to scroll to find,
-		     and the one control on this screen that deletes anything should never be
-		     the hardest thing on it to reach. -->
+		<!-- Sticky, because a purge plan is 57 rows on a real phone: the one control
+		     that deletes anything should never be the hardest thing to reach. -->
 		<footer
 			class="sticky bottom-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-surface border border-border bg-card px-4 py-3 shadow-sm"
 		>

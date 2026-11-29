@@ -345,7 +345,7 @@ export function judgeRequest(request: SendRequest): Judged {
 
 /** Archive and phone probes (R6.3, transfer-durability R2.2). */
 const PROBE_MS = 3_000;
-// shortcut: one fixed deadline for each phone hash, not the size rule of transfer-durability R1.12, upgrade when that rule lands.
+// One fixed deadline per phone hash; a size-based rule is not landed yet.
 const HASH_MS = 120_000;
 /** The pending register keeps a plan for ten minutes (design §2.2). */
 const PLAN_TTL_MS = 10 * 60_000;
@@ -384,7 +384,7 @@ function countKey(verdict: PlanVerdict): CountKey {
   return "skipped";
 }
 
-/** Builds the plan for a drive-to-phone send. Refuses when a probe cannot be read (R6.1 to R6.4, R7.3, R7.13). */
+/** Build the drive-to-phone plan; a probe that cannot be read is a refusal. */
 export async function buildSendPlan(
   request: SendRequest,
   deps: SendDeps,

@@ -1,10 +1,8 @@
 
 /**
- * Test helpers: a journal on a temp drive, and a fake device.
- *
- * Every test runs against a real SQLite file on a real filesystem, because the
- * behaviour that matters most here — WAL on an NTFS-via-FUSE mount, partial
- * files surviving a crash, `path_norm` collisions — only shows up on a disk.
+ * Test helpers: a journal on a temp filesystem, and a fake device. Every test uses a real
+ * SQLite file on disk, because WAL on NTFS-via-FUSE, partial files surviving a crash and
+ * `path_norm` collisions only appear on one.
  */
 
 import { mkdtemp, rm } from "node:fs/promises";

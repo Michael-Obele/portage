@@ -1,9 +1,7 @@
 /**
- * The pull intent is the channel that carries a removal from Plan to Transfer.
- *
- * It travels in the URL, so this file pins the round trip: a file removed by
- * hand must still be excluded after a reload, and the key must be absent (not
- * an empty array) when nothing was removed.
+ * The pull intent carries a removal from Plan to Transfer in the URL. A file
+ * removed by hand stays excluded after a reload; with nothing removed the key is
+ * absent, not an empty array.
  */
 import { describe, expect, test } from 'bun:test';
 

@@ -1,11 +1,8 @@
 /**
- * An engine failure, as the three things an error band has to say: what
- * happened, what it means, what to do now.
- *
- * Deliberately import-free — the failure is recognised by its shape rather than
- * by `instanceof EngineFailure`, so this module stays pure and a test can drive
- * it with a plain object. `Error.message`, `kind`, `code` and `fix` are the four
- * fields `EngineFailure` carries; nothing else is read.
+ * An engine failure as the three things an error band must say: what happened,
+ * what it means, what to do now.
+ * Import-free: the failure is recognised by its shape, not `instanceof`, so a
+ * test can drive it with a plain object.
  */
 
 export interface Band {

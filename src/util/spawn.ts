@@ -1,16 +1,8 @@
 /**
- * The one place that spawns processes.
- *
- * Every transport adapter takes an injectable spawn, which is what lets the
- * whole state machine be tested against **fake `adb` and `rsync` scripts** — no
- * phone, no drive, in CI. The fixtures are deliberately broken (one dies at
- * 60 %, one lies about its exit code, one returns a bad checksum) because a
- * happy-path-only test proves nothing about a tool whose whole job is not
- * deleting your files.
- *
- * stdin is always `"ignore"` (i.e. /dev/null). That is not incidental: `adb
- * shell` inherits our stdin, so inside a loop it swallows the rest of the input
- * and the loop silently reads nothing.
+ * The one place that spawns processes. Every adapter takes an injectable spawn,
+ * which is what lets the state machine be tested against fake `adb`/`rsync`
+ * scripts. stdin is always `"ignore"`: `adb shell` otherwise inherits it and
+ * swallows the rest of a loop's input.
  */
 
 export interface RunResult {
@@ -116,14 +108,10 @@ export function stripCR(s: string): string {
   return s.replace(/\r/g, "");
 }
 
-/** True when an executable resolves on PATH. */
-
 /**
- * Resolve an executable to an absolute path, honouring a config override.
- *
- * Returns the ABSOLUTE path Bun found, not the string that was asked for, so a
- * caller that prints it shows the real binary. `env` exists for tests: they
- * sandbox `PATH` rather than depend on what happens to be installed.
+ * Resolve an executable to an absolute path, honouring a config override, and
+ * return the path `Bun.which` found rather than what was asked for. `env` is for
+ * tests that sandbox `PATH`.
  */
 export async function resolveBinary(
   cmd: string,

@@ -1,15 +1,7 @@
 /**
- * Output.
- *
- * Three shapes for every command, and the data behind them is identical:
- *
- *   --json    machine-readable. Scripts read this.
- *   --plain   no colour, no box drawing, no cursor games. Pipes read this.
- *   (default) a terminal gets colour; a pipe does not.
- *
- * The honesty rules from the TUI spec apply here too, because a script reading
- * a number deserves the same truth as a person watching a bar: an ETA built on
- * one sample is emitted as `null`, never as a confident guess.
+ * Output. Every command has one payload and three renderings: `--json` for
+ * scripts, `--plain` for pipes (no colour, no cursor games), and the default
+ * which colours only a TTY. An ETA built on one sample is `null`, never a guess.
  */
 
 export type OutputMode = "tty" | "plain" | "json";

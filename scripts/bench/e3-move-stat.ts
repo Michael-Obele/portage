@@ -1,9 +1,6 @@
 /**
- * E3: cross-folder move and survivor stat. TypeScript `rename` and `stat` against
- * the Rust `move` (renameat with two handles) and one group `stat`. The stat
- * covers the files where they sit before the move, which is where a survivor
- * check looks. Cleanup removes only the names the run created.
- *
+ * E3: cross-folder move and survivor stat — TypeScript `rename`/`stat` against the Rust
+ * `move` and one group `stat`, taken where the files sit before the move.
  * Usage: bun scripts/bench/e3-move-stat.ts <archive-root>
  */
 import { mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";

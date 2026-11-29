@@ -1,45 +1,6 @@
 //! `portage-scan` — the filesystem half of Portage's scans, in Rust.
-//!
-//! The engine owns every DECISION (what is a duplicate, what may move, what is
-//! safe to delete). This binary owns only the two things that are expensive and
-//! that JavaScript cannot do at all: a directory walk that survives a FUSE
-//! mount, and hashing that uses more than one core.
-//!
-//! # Why the walk is written by hand
-//!
-//! Measured on the real 2 TB archive (ntfs-3g, 33 347 files, 4 612 directories):
-//!
-//! | walker                                  | time    |
-//! |-----------------------------------------|---------|
-//! | `Bun.Glob("**/*")`                      | 178.5 s |
-//! | `std::fs::read_dir` by absolute path    | 175.3 s |
-//! | this walker (relative descent)          |   4.1 s |
-//!
-//! All three read the same tree. The difference is the PATH LENGTH, not the
-//! language: one folder on that drive contains a real 462-segment chain
-//! (`Docs/1stroundNET/images/images/…`), and ntfs-3g resolves every path
-//! component per syscall. A stat of that deepest directory costs **621 ms by
-//! absolute path** and **3 ms as `.` from inside it**.
-//!
-//! So the walker `chdir`s into each directory and opens children by name, which
-//! is what GNU `find` (fts) does and why `find` finishes the same tree in 2.5 s.
-//! JavaScript has no `openat` and cannot do this, which is the whole reason this
-//! binary exists.
-//!
-//! # Protocol
-//!
-//! One JSON request on stdin, one JSON response on stdout, then exit:
-//!
-//! ```json
-//! {"command":"walk","roots":["/media/archive"],"minSize":1,"maxDepth":null,
-//!  "skipHidden":true,"excludeDirs":[".portage","$RECYCLE.BIN"]}
-//! {"command":"digest","root":"/media/archive","mode":"full",
-//!  "relatives":["a.mkv","b.mkv"],"threads":8}
-//! ```
-//!
-//! Exit codes: 0 answered, 2 the request was rejected, 1 the binary broke.
-//! A rejected request still writes `{"ok":false,…}` so the caller never has to
-//! parse stderr to find out what it did wrong.
+//! The engine owns every DECISION; this binary only walks and hashes, the two
+//! things JavaScript cannot do on a FUSE mount.
 
 mod digest;
 mod walk;
@@ -52,22 +13,16 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The largest path depth this binary will descend, as a backstop only.
+/// Backstop only: a deeper tree is a corrupt structure or an unseen symlink loop.
 ///
-/// The real archive contains a legitimate 462-segment chain, so a small cap
-/// would silently hide files. A tree deeper than this is a corrupt structure or
-/// a symlink loop that `file_type()` failed to see, and either way the honest
-/// answer is to stop and say so rather than to recurse until the stack dies.
+/// The real archive has a legitimate 462-segment chain, so a low cap hides files.
 const DEPTH_BACKSTOP: usize = 4096;
 
-/// The backstop must be deeper than any real tree. The archive this was
-/// measured against has a legitimate 462-segment chain, so a cap in the low
-/// hundreds would silently hide files; this asserts the intent at COMPILE time.
+/// Must exceed any real tree; asserts the intent at COMPILE time.
 const _: () = assert!(DEPTH_BACKSTOP > 1024);
 
-/// How many read failures are carried in a response. A tree where every
-/// directory refuses permission would otherwise produce a response bigger than
-/// the one the caller asked for.
+/// How many read failures are carried in a response; a fully refused tree would
+/// otherwise dwarf the answer that was asked for.
 pub const MAX_ERRORS: usize = 50;
 
 #[derive(Debug, Deserialize)]
@@ -93,8 +48,7 @@ struct Rejection {
 }
 
 /// Die when the engine does: an orphaned walker keeps reading the drive after a
-/// restart (observed on the real archive). Linux-only; elsewhere an orphan is the
-/// residual risk.
+/// restart. Linux-only; elsewhere the orphan is the residual risk.
 #[cfg(target_os = "linux")]
 fn die_with_parent() {
     // SAFETY: `prctl` with a constant option and a signal number has no memory
@@ -188,12 +142,9 @@ fn reject(message: &str) -> ExitCode {
     }
 }
 
-/// A process-wide lock for tests that change the working directory.
-///
-/// The walker and digester `chdir` on purpose — that is the fix, not a shortcut
-/// — and a process has exactly one working directory. So any test that calls
-/// `run` holds this lock for its whole body, which is why `cargo test` needs no
-/// special flags to be correct here.
+/// A process-wide lock for tests that change the working directory: the walker
+/// and digester `chdir` on purpose, and a process has exactly one cwd, so any
+/// test calling `run` holds this for its whole body.
 #[cfg(test)]
 pub(crate) mod test_support {
     use std::sync::{Mutex, MutexGuard, OnceLock};

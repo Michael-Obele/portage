@@ -1,11 +1,8 @@
 <script lang="ts">
 	/**
-	 * Copy one string to the clipboard, and say so for a moment.
-	 *
-	 * The window is a Tauri webview: `navigator.clipboard.writeText` works, but
-	 * only inside a real click, because WebKit refuses it without user activation.
-	 * This button is that click. A refusal is reported rather than swallowed,
-	 * since a copy button that silently does nothing is worse than no button.
+	 * Copy one string, and say so for a moment. WebKit allows
+	 * `navigator.clipboard.writeText` only inside a real click — this button is
+	 * that click — and a refusal is reported, never swallowed.
 	 */
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';

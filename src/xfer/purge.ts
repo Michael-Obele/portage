@@ -1,16 +1,8 @@
 /**
- * `portage purge` — the deferred deletion.
- *
- * This is the second half of `--keep-source`. It exists because "I might still
- * want it on my phone for a while and delete it when I want" is a real workflow
- * (Michael, 2026-10-03), and because a deferred deletion must still be
- * **provable** rather than remembered.
- *
- * The rule: a phone file is deleted only when its content is provably on the
- * drive — either the journal holds the hash from a run that verified it, or
- * `--verify-hash` recomputes both sides right now. Deleting a phone copy
- * because "a file with that name exists on the drive" is exactly the inference
- * that loses data, so that path does not exist.
+ * `portage purge` — the deferred deletion behind `--keep-source`. A phone file is
+ * deleted only when its content is provably on the drive: either the journal
+ * holds a hash from a run that verified it, or `--verify-hash` recomputes both
+ * sides now. "A file with that name exists on the drive" is never proof.
  */
 
 import type { Adb, DeviceInfo } from "#lib/device/adb.ts";
@@ -56,11 +48,9 @@ export interface PurgeOptions {
 }
 
 /**
- * Work out exactly which phone files are safe to delete.
- *
- * The important output is `refused`: a file with no proof is not quietly
- * skipped, it is reported with its reason. Silence would let someone believe
- * the purge cleaned everything when it cleaned nothing.
+ * Work out which phone files are safe to delete. The load-bearing output is
+ * `refused`: a file with no proof is reported with its reason, never quietly
+ * skipped, so a purge that cleaned nothing is not mistaken for one that did.
  */
 export async function planPurge(
   devices: Map<string, DeviceInfo>,

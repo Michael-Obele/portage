@@ -1,16 +1,9 @@
 <script lang="ts">
 	/**
-	 * The one gate in front of a destructive act, and the only thing in the app
-	 * that floats: it names every path, the trash directory, and the total, and
-	 * it will not run until the person types the button's own word.
-	 *
-	 * Built on shadcn's `AlertDialog`, not `Dialog`. An alert dialog is
-	 * role="alertdialog", it does not close on an outside click, and its initial
-	 * focus lands on Cancel — all three are what "this deletes files" means, and
-	 * all three would have to be re-earned by hand on a plain dialog.
-	 *
-	 * The paths here are the engine's own strings from its `needsConfirm`
-	 * payload, so what the sheet shows and what moves are the same list.
+	 * The gate in front of a destructive act: every path and the total, released
+	 * only by typing the button's own word, over the engine's `needsConfirm`
+	 * strings. `AlertDialog`, not `Dialog` — keep its no-outside-click close and
+	 * its initial focus on Cancel.
 	 */
 	import {
 		AlertDialog,

@@ -2,13 +2,8 @@
 	/**
 	 * Plan — what a pull would move, and what it would skip, with a reason each.
 	 *
-	 * The plan is a read: the engine walks the phone and the drive and answers
-	 * with a `plan` frame. Nothing on this screen writes anything, and the two
-	 * actions that would write (Pull, Copy only) leave the screen rather than
-	 * doing it here, carrying their filters in the URL.
-	 *
-	 * Filters go to the ENGINE rather than being applied here, so the count in
-	 * the header is the engine's count and the table cannot disagree with it.
+	 * A read: nothing here writes. Filters go to the ENGINE rather than being applied
+	 * locally, so the header count is the engine's and the table cannot disagree.
 	 */
 	import { goto } from '$app/navigation';
 
@@ -50,12 +45,8 @@
 	import { formatBytes, plural } from '#lib/util/format.ts';
 
 	/**
-	 * The screen's state lives in a module store, not here — see
-	 * `lib/state/screens.svelte.ts`. A tab click destroys this component, and the
-	 * plan, the filters and the hand-removed rows were going with it.
-	 *
-	 * Reads are aliases; WRITES go through `screen.` because a `$derived` cannot
-	 * be assigned to.
+	 * In a module store (see `lib/state/screens.svelte.ts`): a tab click destroys
+	 * this component. Reads are aliases; WRITES go through `screen.`.
 	 */
 	const screen = screens.plan;
 	const filters = $derived(screen.filters);
@@ -116,12 +107,8 @@
 	});
 
 	/**
-	 * What stops a pull, in the words the person needs. `null` means nothing
-	 * does.
-	 *
-	 * The read-only check reads the volume list rather than the plan, and treats
-	 * "access could not be checked" as read-only: a mount whose access is unknown
-	 * is not writable until something says it is.
+	 * What stops a pull, in words the person needs; `null` means nothing does.
+	 * "Access could not be checked" counts as read-only — unknown is not writable.
 	 */
 	const blocker = $derived.by((): Band | null => {
 		if (plan === null) return null;
@@ -170,10 +157,8 @@
 		else screen.refetching = true;
 		screen.failure = null;
 		try {
-			// The plan itself arrives as the `plan` FRAME — the engine writes it
-			// before it answers — and the module router stores it. The answer is
-			// a tally, so reading the plan out of it is exactly the mistake that
-			// crashed the destination picker.
+			// The plan arrives as the `plan` FRAME, written before the answer; the answer
+			// is a tally, and reading the plan out of it crashed the destination picker.
 			await app.port.send('plan', planArgs(filters, excluded));
 			return true;
 		} catch (error) {
@@ -201,10 +186,8 @@
 	}
 
 	function startPull(mode: PullMode): void {
-		// A pull deletes the phone copy once the drive copy verifies. That is the
-		// whole point of the tool, so it must not be surprising — and it must not
-		// be a typed word every week either. Explain it once, in full, remember
-		// the answer, then stay out of the way.
+		// A pull deletes the phone copy once the drive copy verifies: explain it once
+		// in full, remember the answer, then stay out of the way.
 		if (mode === 'delete-after-verify' && !consentGiven(browserStore())) {
 			screen.confirming = true;
 			return;
@@ -263,27 +246,18 @@
 	}
 
 	/**
-	 * Ask for the plan once, and only once the port is chosen.
-	 *
-	 * The shell picks the port (a real engine or a fixture) inside its own mount,
-	 * which is later than this screen's — so a request sent straight from
-	 * `onMount` leaves before there is anything to send it to, and the screen
-	 * opens on a failure band it has not earned. Waiting on the connection is
-	 * what makes the first frame honest.
-	 *
-	 * `screen.requested` is the flag, not a local: coming back to this tab must
-	 * show the plan that already exists instead of re-walking the phone, and it
-	 * must not overwrite a plan the module router captured while you were away.
+	 * Ask for the plan once the port is chosen: the shell picks it inside its own
+	 * mount, later than this one, so `onMount` would send too early and open on an
+	 * unearned failure band. `screen.requested` lives in the store so returning to
+	 * this tab shows the existing plan instead of re-walking the phone.
 	 */
 	$effect(() => {
 		if (screen.requested) return;
 		if (app.connection === 'connecting') return;
 		screen.requested = true;
-		// The read-only check reads the volume list, and only Home ever asks for
-		// one — the engine emits no `volumes` frame at startup, so a direct load
-		// of this screen checked an empty list and called every mount writable. A
-		// list that cannot be read stays empty on purpose: the check then says
-		// access is unknown, which still stops a pull.
+		// The engine emits no `volumes` frame at startup, so a direct load checked an
+		// empty list and called every mount writable. An empty list stays that way:
+		// the check then says access is unknown, which still stops a pull.
 		void app.loadVolumes().catch(() => {});
 		// The device filter is persisted, so a restored id must resolve to a name
 		// rather than leaking a raw hash into the header.
@@ -294,13 +268,10 @@
 
 <PageHeader title="Plan" {summary} />
 
-<!-- One scroll region, and it is the table.
-     `min-h-0` lets this column be exactly as tall as the window, so the bands
-     above and the action bar below stay put and the table takes the rest. The
-     screen used to be a plain block inside a scrolling `main` and the table
-     carried its own 62dvh cap: the table's last rows sat below the fold, a
-     wheel near the bottom scrolled the page instead, and the header slid away
-     while rows were still under the pointer. -->
+<!-- One scroll region, and it is the table: `min-h-0` makes this column exactly
+     the window's height, so the bands above and the action bar below stay put.
+     Without it the table's own cap put its last rows below the fold and the
+     header slid away. -->
 <div class="flex min-h-0 flex-1 flex-col gap-4 px-6 pb-4">
 	{#if plan}
 		<p class="flex flex-wrap items-center gap-2 text-label">
@@ -454,10 +425,9 @@
 	{/if}
 </div>
 
-<!-- The one gate in front of an irreversible action. It reuses the sheet the
-     other two destructive screens use, so "this deletes files" looks the same
-     wherever it appears, including the typed word. It is shown ONCE: repeating
-     it every week would train the word out of the person's attention. -->
+<!-- The one gate in front of an irreversible action, reusing the sheet the other
+     destructive screens use so the typed word looks the same everywhere. Shown
+     ONCE: repeating it weekly would train the word out of the person's attention. -->
 <ConfirmSheet
 	bind:open={() => screen.confirming, (next) => (screen.confirming = next)}
 	title="Pull and free the phone"

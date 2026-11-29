@@ -1,19 +1,8 @@
 /**
- * The Plan screen's filters, its intent and its row model — all pure, so the
- * screen holds only the parts that need reactivity.
- *
- * Two rules from `screens.md` shape this file:
- *
- *  1. **Verdicts are the engine's vocabulary.** `chipFor` maps a verdict onto
- *     the app's coarse state chip, and the row keeps the engine's own verdict
- *     word AND its own reason sentence untouched beside it. Nothing here
- *     softens `already-on-drive` into "already have it".
- *  2. **A filter that is silently dropped is a lie.** Every filter in force is
- *     turned into an argument the engine understands, and `filtersActive` is
- *     what lets the screen say "nothing matches these filters" instead of
- *     "nothing new" — two states that look identical and mean opposite things.
- *
- * No Svelte import: `bun test` can drive all of it with no compiler.
+ * The Plan screen's filters, intent and row model — pure, no Svelte import.
+ * The verdict keeps the engine's own word beside the app's coarse chip, and a
+ * filter in force is always sent, so the screen can tell "nothing matches" from
+ * "nothing new".
  */
 import type {
 	ArgsFor,
@@ -111,13 +100,7 @@ export function intentFrom(
 	};
 }
 
-/**
- * The intent as a query string.
- *
- * It travels in the URL rather than in a module-level cell, so the Transfer
- * screen can be reloaded, bookmarked and reached by keyboard without a second
- * hidden channel that only exists while a click is in flight.
- */
+/** The intent as a query string, so Transfer reloads, bookmarks and takes keys. */
 export function intentToSearch(intent: PullIntent): string {
 	const params = new URLSearchParams();
 	params.set('mode', intent.mode);
@@ -227,16 +210,9 @@ export function baseName(path: string): string {
 }
 
 /**
- * The chip a verdict earns.
- *
- * `will-copy` is the plan's word, not the run's: nothing on this screen is
- * queued yet, so calling a prospective file "queued" claimed the engine had
- * started work it had only been asked to consider. `skipped` is the app's word
- * for "the plan declined this file" and is true of `excluded`, `too-recent`,
- * `empty` and `already-on-drive` alike — which is why the verdict column carries
- * the engine's precise word next to it. `copying` is used only for `in-flight`,
- * which is what it literally means: the file is being written by something else
- * right now.
+ * The chip a verdict earns. `will-copy` is the plan's word, not the run's —
+ * nothing here is queued — and the verdict column keeps the engine's precise
+ * word beside it. `copying` is only `in-flight`: something is writing it now.
  */
 export function chipFor(verdict: Verdict, willTransfer: boolean): PlanChip {
 	if (willTransfer) return 'will-copy';
@@ -250,13 +226,7 @@ export function chipFor(verdict: Verdict, willTransfer: boolean): PlanChip {
 	}
 }
 
-/**
- * The engine's own reason for a file, in preference order.
- *
- * `skipReason` is the plan's sentence about why it passed the file over; the
- * archive hit's note names the copy already on the drive; `candidate.reason` is
- * what the scan concluded. All three are the engine's words.
- */
+/** The engine's own reason for a file: skip, then archive hit, then the scan's. */
 export function reasonFor(file: PlannedFile): string {
 	return (
 		file.skipReason?.trim() || file.matchesArchive?.note.trim() || file.candidate.reason.trim()

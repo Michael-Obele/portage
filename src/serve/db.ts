@@ -1,10 +1,8 @@
 /**
- * `status`, `config`, `db` — the commands that read and inspect.
+ * `status`, `config`, `db`: the read-only inspection commands.
  *
- * `status` exists to answer one question without ceremony: what moved, what
- * failed, and what is sitting verified-but-not-deleted on a phone. The last
- * category is the one that silently disappears in most tools, and it is the
- * one you need to see after any `--keep-source` run.
+ * `status` must keep listing files proven on the drive yet still on the phone —
+ * the only place a `--keep-source` run stays visible.
  */
 
 import { Journal } from "#lib/index/journal.ts";

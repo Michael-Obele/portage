@@ -1,14 +1,6 @@
 /**
- * Config resolution.
- *
- * Precedence, highest first:
- *   1. CLI flags
- *   2. env  (PORTAGE_*)
- *   3. drive config  (<dest_root>/.portage/config.toml — travels with the drive)
- *   4. user config  (~/.config/portage/config.toml)
- *   5. built-in defaults
- *
- * Layers 3 and 4 are merged shallowly per key, with `devices` merged one level
+ * Config resolution: CLI flags → env (PORTAGE_*) → drive config → user config →
+ * defaults. Layers 3 and 4 merge shallowly per key, with `devices` one level
  * deep so a per-device table in the user config does not erase the drive's.
  */
 
@@ -90,11 +82,9 @@ function mergeConfigs(
 }
 
 /**
- * Map `PORTAGE_*` environment variables onto config keys.
- *
- * The output is keyed by the **config key**, not the variable name — getting
- * that backwards produces an object of unknown keys that the schema silently
- * drops, which is exactly how an env override becomes a no-op nobody notices.
+ * Map `PORTAGE_*` env vars onto config keys — keyed by **config key**, not the
+ * variable name. A variable-name key is silently dropped by the schema, turning
+ * the override into a no-op.
  */
 function envOverrides(
   env: Record<string, string | undefined>,
@@ -159,9 +149,8 @@ export async function loadConfig(
   }
 
   // --- layer 3: drive config -------------------------------------------------
-  // Located by whatever `dest_root` is known so far, which is exactly the
-  // chicken-and-egg this ordering resolves: the user config (or a flag) names
-  // the drive, then the drive's own rules refine everything else.
+  // Located by `dest_root` known so far: the user config or a flag names the
+  // drive, then the drive's own rules refine everything else.
   let drivePath: string | null = null;
   const probeRoot = opts.destRoot ?? config.dest_root;
   if (probeRoot) {

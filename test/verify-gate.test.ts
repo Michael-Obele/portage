@@ -1,9 +1,6 @@
 /**
- * The verification gate.
- *
- * These are the tests that matter most in the whole project, because they are
- * the only thing standing between a flaky cable and a lost episode. Every one
- * of them asserts a *negative*: that something did **not** happen.
+ * The verification gate: every test here asserts a *negative*, that something did **not**
+ * happen. These stand between a flaky cable and a lost episode.
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -47,14 +44,9 @@ afterEach(async () => {
 });
 
 /**
- * A transport harness that records what it was asked to delete.
- *
- * The behaviour callback is fully responsible for what lands on disk — this
- * harness deliberately does NOT write a "correct" file afterwards, because a
- * harness that normalises the output would silently hide every truncation and
- * corruption bug the tests exist to find.
- *
- * With `events`, each copy and each delete is also logged in call order.
+ * A transport harness that records what it was asked to delete, and logs copies and
+ * deletes in call order when given `events`. It deliberately does NOT normalise the
+ * output: that would hide every truncation and corruption bug these tests exist to find.
  */
 function recordingTransport(
   behaviour: (req: CopyRequest) => CopyOutcome | Promise<CopyOutcome>,
@@ -501,10 +493,8 @@ describe("reconcile three-way", () => {
 });
 
 describe("destination pre-flight", () => {
-  // Mount options are a comma-separated list. `errors=remount-ro` is how a
-  // read-write ext4 mount says "remount me read-only after an error", and a
-  // substring test for `ro,` reads that as a read-only mount. GitHub's
-  // runners use exactly that option on /tmp.
+  // Mount options are comma-separated: a substring test for `ro,` reads ext4's
+  // `errors=remount-ro` as a read-only mount, and GitHub's runners use it on /tmp.
   test("remount-ro is not a read-only mount", () => {
     expect(isReadOnlyMount("rw,relatime,errors=remount-ro")).toBe(false);
   });
@@ -515,10 +505,8 @@ describe("destination pre-flight", () => {
     expect(isReadOnlyMount("ro")).toBe(true);
   });
 
-  // The headroom is a margin for the bytes a run will write. A plan that
-  // copies nothing writes nothing, so the reserve must not apply to it: at the
-  // maximum allowed headroom (0.9) the old arithmetic answered "need 0 bytes,
-  // short by N" on any drive that was not nearly empty.
+  // The reserve covers bytes a run will write, so a plan that copies nothing must not be
+  // refused: at headroom 0.9 a "need 0 bytes, short by N" verdict is the bug.
   test("an empty plan is never refused for lack of space", async () => {
     const verdict = await checkDestination(mountedSpawn, drive.root, 0, 0.9);
 
@@ -828,8 +816,8 @@ describe("breaker", () => {
     }
   }
 
-  // Feature: transfer-durability-and-fs-hardening, Property 8: The breaker trips on three consecutive timeouts
-  // **Validates: Requirements 2.12, 2.13**
+  // Feature: transfer-durability-and-fs-hardening, Property 8: 3 consecutive timeouts
+  // Validates Requirements 2.12, 2.13.
   test("Property 8: the breaker trips and resets as the outcomes dictate, over seeded sequences", async () => {
     const probeModule = await loadProbe();
     probeModule.resetDriveState();

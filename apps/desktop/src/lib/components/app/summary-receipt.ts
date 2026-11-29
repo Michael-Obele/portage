@@ -1,11 +1,6 @@
 /**
- * The run summary's numbers and its CLI text — pure, so the screen only
- * arranges them.
- *
- * Every figure comes out of the engine's own `EngineSummary`; none of them is
- * the UI's clock. Where two engine numbers are combined (`transferred + failed`
- * for the "20 of 23" headline) the combination is arithmetic on values the
- * engine sent, and the sentence says which two.
+ * The run summary's numbers and its CLI text — pure, so the screen only arranges
+ * them. Every figure comes from the engine's `EngineSummary`, never a UI clock.
  */
 import type { DeviceInfo, EngineSummary } from "#lib/engine/protocol.ts";
 import { DASH, formatBytes, formatDuration, formatRate, plural } from "#lib/util/format.ts";
@@ -22,11 +17,8 @@ export interface ReceiptHeadline {
 }
 
 /**
- * The headline.
- *
- * `transferred + failed` is the number of files the run attempted, which is the
- * only denominator that makes "20 of 23" mean something. When nothing failed
- * there is no ratio to state and the headline is a plain count.
+ * `transferred + failed` is what makes "20 of 23" mean something; with no
+ * failures there is no ratio to state.
  */
 export function receiptHeadline(summary: EngineSummary): ReceiptHeadline {
 	const attempted = summary.transferred + summary.failed;
@@ -56,25 +48,17 @@ export interface ReceiptFailure {
 }
 
 /**
- * Quote one argument for a shell.
- *
- * Release names carry spaces and square brackets, so an unquoted `--show` value
- * pastes into a terminal as four arguments and a glob. Single quotes make the
- * whole name one argument; an embedded single quote is closed, escaped and
- * reopened the usual way.
+ * Release names carry spaces and brackets, so an unquoted `--show` value pastes
+ * as four arguments and a glob.
  */
 export function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 /**
- * The device a retry command should name.
- *
- * The run summary carries no device id, so the id comes from the devices the
- * engine last listed — and only when exactly one is ready. With none, or with
- * several, the command carries a visible `<id>` placeholder rather than a
- * guess: a command that runs against the wrong phone is worse than one that
- * does not run.
+ * The summary carries no device id, so it comes from the last listing and only
+ * when exactly one is ready. Otherwise the command keeps a visible `<id>`
+ * placeholder: running against the wrong phone is worse than not running.
  */
 export function retryDeviceId(devices: DeviceInfo[]): string | null {
 	const ready = devices.filter((device) => device.state === "device");

@@ -1,32 +1,8 @@
 #!/usr/bin/env bash
-#
-# apull.sh — pull files and folders off an Android device with adb.
-#
-#     apull.sh --from /sdcard/Movies/Foo --to /media/you/2TB/Videos
-#     apull.sh --from /sdcard/Movies/Foo --to-phone /sdcard/Movies --from-device SRC --to-device DST
-#     apull.sh --tree /sdcard/Download           # find the path instead of guessing
-#     apull.sh --list /sdcard/Download/Move
-#     apull.sh --devices                         # what phones AND drives are here
-#     apull.sh --drives                          # where can this copy to?
-#
-# Two modes, both copy-only: the source copy is never touched and nothing is
-# deleted. A pull is incremental by default — a file already at the destination
-# under the same name *and the same size* is skipped.
-#
-# Why size is enough to be safe here: adb writes a pulled file sequentially, so
-# a transfer that was killed or that failed is always SHORTER than the source.
-# Equal size therefore means every byte landed — a half-written file from an
-# interrupted run can never masquerade as complete. It is NOT a content check:
-# a same-size, different-bytes file is skipped untouched. When bytes must be
-# proven, use `portage`, not this — proving bytes is portage's whole job.
-#
-# Exit codes follow the repo's documented scheme (minus verification, which
-# this tool does not do):
-#   0  success
-#   1  usage error
-#   2  precondition failed (no adb, no device, bad destination, bad path)
-#   3  transfer error (adb pull itself failed)
-#   5  interrupted (Ctrl-C)
+# apull.sh — pull files and folders off an Android device with adb. Copy-only and
+# never deletes; a same-name same-size destination file is skipped, not compared.
+
+# Exit codes: docs/apull.md.
 
 set -uo pipefail
 
@@ -385,10 +361,8 @@ human() {
 
 # ---- drives (read-only: nothing is mounted, written or unmounted) ----------
 
-# Filesystems that are never a copy destination. Mirrors JUNK_FILESYSTEMS in
-# src/device/volumes.ts so `apull --drives` and `portage drives` agree on what
-# counts as a real drive. Deliberately duplicated: apull installs by copying one
-# file onto PATH, so it cannot import the TypeScript.
+# Never a copy destination. Deliberately duplicates JUNK_FILESYSTEMS in
+# src/device/volumes.ts: apull installs as one file on PATH and cannot import TypeScript.
 is_junk_fs() {
   case $1 in
     squashfs|overlay|tmpfs|devtmpfs|proc|sysfs|cgroup|cgroup2|autofs) return 0 ;;
@@ -409,11 +383,9 @@ is_junk_path() {
   return 1
 }
 
-# `lsblk -P` output -> `name|label|fstype|mountpoint|rm|tran|type`, one line per
-# block device. portage uses `--json` because it is TypeScript; this is bash, so
-# -P is the right form: one KEY="value" pair per field on a single line, which
-# awk can read with no JSON parser and no reliance on field positions (a label
-# may contain spaces).
+# `lsblk -P` -> `name|label|fstype|mountpoint|rm|tran|type`, one line per device.
+# -P not --json: awk reads KEY="value" pairs with no parser and no field positions,
+# because a label may contain spaces.
 parse_lsblk_pairs() {
   awk '
     {
@@ -437,10 +409,8 @@ parse_lsblk_pairs() {
     }'
 }
 
-# writable | read-only | unknown, for a mount point. "unknown" is deliberate: a
-# probe that failed must never be rendered as writable. A read-only NTFS mount
-# offered as a copy target is the classic failure this exists to catch — the
-# same rule as Volume.readOnly in src/device/volumes.ts.
+# writable | read-only | unknown. A failed probe must never render as writable:
+# a read-only NTFS mount offered as a copy target is the failure this catches.
 mount_access() {
   local opts
   command -v findmnt >/dev/null 2>&1 || { printf 'unknown'; return 0; }
@@ -491,10 +461,8 @@ print_drives() {
     is_junk_fs "$fs" && continue
     is_junk_path "$mp" && continue
 
-    # Free space comes from df, not lsblk: lsblk knows the partition size, df
-    # knows what is actually left, and that is the number people need. A failed
-    # probe stays -1 so it prints as "?"; unknown must never render as "0 B",
-    # the same rule Volume.readOnly/diskSpace follow in src/device/.
+    # df, not lsblk: df knows what is left. A failed probe stays -1 and prints "?";
+    # unknown must never render as "0 B".
     read -r total avail <<< "$(df -Pk "$mp" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
     case ${total:-} in ''|*[!0-9]*) total=-1 ;; esac
     case ${avail:-} in ''|*[!0-9]*) avail=-1 ;; esac

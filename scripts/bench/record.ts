@@ -1,9 +1,7 @@
 /**
- * Bench record: the mount guard, the sysfs and procfs parsers, and the JSON writer.
- *
- * A number is citable only with the host, commit, mount and device it came from
- * (R7.1). The device and link values are read at run time, because the archive
- * has been on /dev/sda1 and on /dev/sdb1 (DV-2).
+ * Bench record: the mount guard, the sysfs and procfs parsers, the JSON writer. A number
+ * is citable only with the host, commit, mount and device it came from (R7.1), so those
+ * are read at run time.
  */
 import {
   existsSync,

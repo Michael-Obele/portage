@@ -1,9 +1,6 @@
 /**
- * The run, as reactive state. Thin by design: every rule lives in `run.ts`,
- * which is a plain module `bun test` can drive with no Svelte compiler.
- *
- * This file adds exactly two things a pure reducer cannot have — a `$state`
- * cell and a throttled announcement for the live region.
+ * The run, as reactive state. Every rule lives in `run.ts`, a plain module
+ * `bun test` drives; this adds a `$state` cell and a throttled announcement.
  */
 import { browser } from "$app/env";
 
@@ -30,12 +27,8 @@ class RunStore {
 	/** What the `aria-live="polite"` region currently says. */
 	announcement = $state("");
 	/**
-	 * The throughput samples for THIS run.
-	 *
-	 * Here rather than in the Transfer page's own state because the chart is
-	 * worth as much after the run as during it: the summary is the receipt, and
-	 * a receipt that drops the shape of the transfer the moment you navigate
-	 * away is a receipt with a hole in it. One owner, two readers.
+	 * The throughput samples for THIS run, here rather than in the Transfer page
+	 * so the chart survives navigation: the summary is the receipt.
 	 */
 	series = $state<RateSample[]>([]);
 

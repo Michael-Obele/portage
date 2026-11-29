@@ -15,9 +15,8 @@ out). `dist/portage-scan` is a Rust helper the engine spawns.
 
 ## Their rules (the owner's words, paraphrased)
 
-1. **Terse comments.** Explain *why*, never *what*. No narration, no restating the
-   signature, no essays. If a fact matters across files, it belongs here, not in a
-   forty-line header. Target: a file header ≤ 6 lines, inline comments ≤ 2.
+1. **Terse comments.** Explain *why*, never *what*. The contract is
+   [Comments](#comments) below, and `bun run comments` fails when it is broken.
 2. **No demo for a finished product.** A gate that was not run is a failed gate.
    Screens must be exercised, not eyeballed once.
 3. **Do not reinvent.** Standard library first, then a well-known package, then
@@ -30,12 +29,34 @@ out). `dist/portage-scan` is a Rust helper the engine spawns.
 6. **Ask before one-way doors** (deleting a tree, rewriting history, changing a
    security posture). Everything reversible: just do it.
 
+## Comments
+
+A comment earns its place only by saying what the code cannot. Deletion is the
+default: a new comment replaces, it never accumulates. `bun run comments`
+enforces the hard limits and fails on any violation. It skips tracked-file
+non-sources: `src/scan` (CI-frozen) and the generated `components/ui`.
+
+1. **File header ≤ 6 lines.** What the file *is*, plus the one constraint a
+   reader must know before editing it. No history, no benchmark tables, no
+   protocol dumps, no JSON examples, no rationale essay — those live in `docs/`
+   or in [Traps](#traps-each-one-cost-real-time). Six is a ceiling, not a target.
+2. **Run of `//` lines ≤ 3; a `/** */` block ≤ 6.** A `//` paragraph is an essay.
+   One line for a reason, two when the fact is genuinely two-part.
+3. **Never restate the code.** If deleting it loses no information, delete it.
+   No type or signature echo, no narrating the next statement, no labelling an
+   obvious branch ("// handle errors").
+4. **No history.** "was X, now Y", "added 2026-11-14", "this used to" — `git log`
+   and this file already remember. A comment describes the code that is.
+5. **A magic number carries its measurement, not its story.** One short line:
+   `// 0.35 — real encodes of one show span 2.6×`. The investigation goes here.
+6. **Facts that drift stay out of comments.** File counts, timings, protocol
+   shapes and versions rot silently. Name the doc that owns them instead.
+
 ## Commands
 
 ```bash
 bun run test           # engine + dedupe + serve (683)
-bun run typecheck      # tsc, includes scripts/
-bun run build          # dist/portage
+bun run typecheck      # tsc, includes scripts/bun run comments       # comment-bloat gate (## Comments)bun run build          # dist/portage
 bun run build:scanner  # cargo build --release + stage dist/portage-scan
 cd crates/portage-scan && cargo test          # 31
 cd apps/desktop && bun run check              # svelte-check, must be 0/0
@@ -153,8 +174,8 @@ structural (a trap, a scope change, a release outcome), write it back.
 
 ## Definition of done
 
-1. `typecheck`, root tests, desktop `check` + tests, `cargo test`, `ui:sweep` — all
-   green. Evidence, not assertion.
+1. `typecheck`, root tests, `comments`, desktop `check` + tests, `cargo test`,
+   `ui:sweep` — all green. Evidence, not assertion.
 2. Exercised against the real drive when the change touches scanning, trash or
    Doctor (`df` before/after for anything that claims to free space).
 3. Docs told the truth: README/TODO updated if behaviour changed.

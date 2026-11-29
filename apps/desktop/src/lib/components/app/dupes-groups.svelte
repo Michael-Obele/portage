@@ -1,15 +1,8 @@
 <script lang="ts">
 	/**
-	 * One block per duplicate group: the tier, the engine's own reason, and the
-	 * copies as rows.
-	 *
-	 * The reason sentence is printed VERBATIM. It is the only place that says
-	 * *why* two files were put together ("byte-identical: same size and same
-	 * sha256 over the whole file" versus "same episode, different release"), and
-	 * paraphrasing it would turn an engine verdict into app copy.
-	 *
-	 * A keeper is marked with a chip that carries a word, not a colour: delete
-	 * the palette and the row still says "kept".
+	 * One block per duplicate group: the tier, the engine's reason verbatim —
+	 * paraphrasing it would turn a verdict into app copy — and the copies as rows.
+	 * A keeper's chip carries a word, so it still reads without the palette.
 	 */
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';

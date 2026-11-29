@@ -1,11 +1,6 @@
 /**
- * `portage doctor` — the environment report.
- *
- * The design rule here is from the plan: **advice with a copy-pasteable
- * command beats prose**. Every ✗ or ⚠ line is followed by the exact thing to
- * type. "Consider using a faster cable" is useless at 11pm with a season
- * waiting; `→ try the C-to-C cable on a USB 3 port (this bus negotiated 480M)`
- * is actionable.
+ * `portage doctor`: the environment report, where every ✗ or ⚠ line is followed
+ * by the exact command to type, because advice without one is useless at 11pm.
  */
 
 import {
@@ -283,10 +278,8 @@ export async function doctor(ctx: DoctorContext): Promise<number> {
   }
 
   // --- the scanner ------------------------------------------------------------
-  //
-  // A scan's speed is a property of this machine, not of the drive's contents,
-  // and the difference is 43x (178 s against 4 s on the real archive). So the
-  // walker is a thing doctor checks, not a detail it assumes.
+  // A scan's speed is a property of this machine, not the drive's contents
+  // (measured 43x between walkers), so doctor checks the walker explicitly.
   const probe = await probeScanner();
   if (probe === null) {
     rows.push({
@@ -488,11 +481,8 @@ export function doctorFlushMessage(outcome: FlushOutcome): string {
 }
 
 /**
- * Measure real throughput, including the flush.
- *
- * The number adb reports is not the number that matters: roughly 25 % of a
- * job's wall time is writeback it has already called finished. So this writes,
- * syncs, and only then stops the clock.
+ * Measure real throughput including the flush: roughly 25 % of a job's wall time
+ * is writeback adb has already called finished, so write, sync, then stop the clock.
  */
 async function benchmark(
   adb: Adb,

@@ -1,15 +1,8 @@
 <script lang="ts">
 	/**
-	 * The proof strip: the product's claim drawn as one thing.
-	 *
-	 * Four counters that only ever go up — written · verified · deleted · kept —
-	 * on ONE continuous line that fills left to right. Each counter also has a
-	 * tick at its own position, so the distance between "verified" and "deleted"
-	 * is visible rather than asserted.
-	 *
-	 * The line's domain is files, and both the fill and the ticks share it: the
-	 * fill's leading edge is how far the run has reached, and the four labels
-	 * are where each state currently stands.
+	 * The proof strip: four counters that only go up — written · verified ·
+	 * deleted · kept — on one line filling left to right, each with a tick at its
+	 * own position, so the gap between "verified" and "deleted" is visible.
 	 */
 	import type { ProofCounts } from '#lib/state/run.ts';
 	import { cn } from '#lib/utils.ts';
@@ -19,13 +12,9 @@
 		/** Files in this run, from the frame. Never a number this component made up. */
 		total,
 		/**
-		 * Whether the engine's end-of-run summary has arrived.
-		 *
-		 * `written` and `verified` are counted from the run's own rows, so they are
-		 * true the moment a row says so. `deleted` and `kept on phone` are only
-		 * knowable from the summary — before it lands they are not zero, they are
-		 * UNKNOWN, and a zero reads as "nothing was deleted", which is a different
-		 * and much more alarming statement.
+		 * `deleted` and `kept on phone` are only knowable from the end-of-run
+		 * summary; before it lands they are UNKNOWN, and a zero would read as
+		 * "nothing was deleted".
 		 */
 		settled = true,
 		class: className

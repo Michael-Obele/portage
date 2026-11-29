@@ -76,6 +76,9 @@ jobs:
       - name: Type check
         run: bun run typecheck
 
+      - name: Comment bloat
+        run: bun run comments
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: swatinem/rust-cache@v2

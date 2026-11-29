@@ -1,14 +1,8 @@
 /**
  * Fixture replay behind `EnginePort`, so every screen and every state can be
- * screenshotted with no engine, no phone and no drive.
- *
- * Selected by a query param — `/dev/kit?mock=run-failed` — which is the only
- * way in. Nothing here is random: the one source of variation is a seeded
- * generator, so two runs of the same scenario produce the same pixels.
- *
- * The fixtures use the repo's own example names (Frieren on a 2 TB drive,
- * `Pixel 10 Pro XL`, `/sdcard/Download/Anime`) rather than placeholder lorem,
- * because a screenshot with "file1.mkv" in it proves nothing about the layout.
+ * screenshotted with no engine, no phone and no drive. Entered only by
+ * `/dev/kit?mock=run-failed`; nothing is random — a seeded generator means two
+ * runs of one scenario produce the same pixels.
  */
 import {
 	PROTOCOL_VERSION,
@@ -87,21 +81,9 @@ const SERIAL = 'fakeserial';
 const DEVICE_ID = 'pixel-10-pro-xl';
 const DRIVE = '/media/node/2TB';
 /**
- * What the folder picker lists.
- *
- * Deliberately the awkward lengths a real phone has: a release-group folder, a
- * name with brackets and dots, and one long enough to need truncation. A
- * fixture that only sends short names cannot show a layout bug in a name the
- * person will actually meet.
- */
-/**
- * What the folder picker lists.
- *
- * The real thing, in the awkward shapes it really has: a hashed cache folder, a
- * bracket-soup release name, and a name long enough to need truncation. The
- * count matters as much as the names — eighteen rows is where the list stops
- * fitting and starts having to scroll, and a six-row fixture can never show a
- * bug that only exists once it overflows.
+ * What the folder picker lists, in the awkward shapes the real phone has: a
+ * hashed cache folder, a bracket-soup release name, and names long enough to
+ * need truncation — enough rows that the list has to scroll.
  */
 const BROWSER_FOLDERS: BrowseEntry[] = [
 	{
@@ -671,10 +653,8 @@ export function mockDupes(): DupesFrame {
 		scannedFiles: 3_412,
 		scannedBytes: 1_402_000_000_000,
 		truncated: [`${base}/[SubsPlease] Frieren - 04 (1080p) [C3D4E5F6].mkv.part`],
-		// The engine reports only MEDIA files that could not be read as an
-		// episode, and each line is "path — reason". Two reasons here, with
-		// repeats, so the screen's grouping is exercised rather than its
-		// row-count.
+		// Only MEDIA files that could not be read as an episode; each line is
+		// "path — reason", with repeats so the screen's grouping is exercised.
 		unparsed: [
 			`${base}/Bonus/NCED 01 [1080p].mkv — no episode number in the filename`,
 			`${base}/Bonus/NCOP 02 [1080p].mkv — no episode number in the filename`,
@@ -704,12 +684,8 @@ export function mockDupes(): DupesFrame {
 }
 
 /**
- * What the drive's trash is holding.
- *
- * The fixture carries a REAL-shaped trash on purpose: two day folders, four and
- * nine files, one loose file outside a day. A fixture that only ever shows an
- * empty trash cannot exercise the screen that frees space, which is the whole
- * reason this frame exists.
+ * What the drive's trash is holding: a real-shaped fixture with two day folders
+ * and one loose file, so the screen that frees space is exercised.
  */
 export function mockTrash(): TrashFrame {
 	const root = `${DEST_ROOT}/.portage/trash`;
@@ -862,11 +838,8 @@ class MockEngine implements EnginePort {
 	/** What `config.set` has written, persisted the way the engine's file is. */
 	private configOverride: Partial<PortageConfig> = {};
     /**
-     * What the fixture's trash has already lost.
-     *
-     * Per day, because the real engine deletes per day and the panel offers a
-     * button per day. A single "emptied" flag would make a one-day empty wipe the
-     * whole fixture trash, which is the opposite of what the screen does.
+     * What the fixture's trash has already lost: per day, because the real engine
+     * deletes per day, and a single flag would let one day's empty wipe the lot.
      */
     private emptiedDays = new Set<string>();
     private looseEmptied = false;
@@ -931,14 +904,10 @@ class MockEngine implements EnginePort {
 	}
 
 	/**
-	 * The answer for a command, and the payload frame the engine sends first.
-	 *
-	 * Both halves are the engine's own contract: `dispatch.ts` writes the frame,
-	 * THEN answers with a tally. The fixture used to answer a command with the
-	 * frame's payload (so `config.get` returned `{ config, sources }`), which made
-	 * the app look correct here and crash against the real engine with
-	 * `undefined is not an object (evaluating 'sources.userPath')`. Answers and
-	 * frames are now separate, exactly as on the wire.
+	 * The answer for a command, and the payload frame the engine sends first:
+	 * `dispatch.ts` writes the frame, THEN answers with a tally. The fixture once
+	 * answered with the frame's payload, which made the app look correct here and
+	 * crash against the real engine, so the two stay separate.
 	 */
 	private answerFor(type: CommandType, args?: Record<string, unknown>): unknown {
 		switch (type) {

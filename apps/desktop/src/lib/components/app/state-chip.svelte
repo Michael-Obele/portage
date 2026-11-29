@@ -1,11 +1,8 @@
 <script lang="ts">
 	/**
-	 * A row's state, as a glyph AND a word.
-	 *
-	 * Colour is never the only signal: the glyph and the word carry the meaning,
-	 * and the colour repeats it. Delete the palette and the chip still reads.
-	 * `verifying` is derived locally (bar at 100 %, no `verified` yet) and is not
-	 * an engine state; every other value is the engine's own vocabulary.
+	 * A row's state as a glyph AND a word; colour only repeats it, so the chip
+	 * still reads without the palette. `verifying` is derived locally; every other
+	 * state is the engine's.
 	 */
 	import Check from '@lucide/svelte/icons/check';
 	import Clock from '@lucide/svelte/icons/clock';

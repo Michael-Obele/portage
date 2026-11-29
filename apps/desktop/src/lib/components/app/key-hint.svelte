@@ -1,11 +1,7 @@
 <script lang="ts">
 	/**
-	 * A key hint: the keycap and what it does.
-	 *
-	 * `<kbd>` is the correct element, and the cap itself is shadcn's `Kbd` so the
-	 * chrome lives in one place. A screen reader says "kbd" rather than reading a
-	 * stray letter, and the hints line at the bottom of a screen is a list a
-	 * person can skim.
+	 * A key hint: the `<kbd>` cap and what it does, so a screen reader says "kbd"
+	 * rather than reading a stray letter.
 	 */
 	import { Kbd } from '#lib/components/ui/kbd/index.js';
 	import { cn } from '#lib/utils.ts';

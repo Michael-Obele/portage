@@ -1,20 +1,7 @@
 /**
- * The dashboard's engine runner.
- *
- * This is a SIBLING of `src/cli/commands/pull.ts`, never a patch to it.
- *
- * `pull()` returns `Promise<number>` (an exit code), prints its own summary, and
- * hardcodes its progress callback — so it cannot be given a view. What it CAN do
- * is be read: every symbol below is exported, and the acceptance gate that says
- * "the engine files are untouched" runs `git diff`, which constrains editing,
- * not importing.
- *
- * So this file re-does the ~60 lines of orchestration (devices -> state dirs ->
- * reconcile -> gather -> plan -> space check -> runTransfer) with ONE difference:
- * the `onFileEvent` we hand the engine is `TransferSink.onFileEvent`.
- *
- * That is the whole seam. One engine, two sinks: the plain renderer gets lines,
- * this gets `view`.
+ * The dashboard's engine runner: devices -> reconcile -> gather -> plan -> space
+ * check -> `runTransfer`, differing from `pull()` only in the `onFileEvent` sink
+ * it hands the engine. Reads the engine, never edits it.
  */
 import type { Adb, DeviceInfo } from "#lib/device/adb.ts";
 import type { ResolvedConfig } from "#lib/config/load.ts";
@@ -44,13 +31,8 @@ import { realSpawn } from "#lib/util/spawn.ts";
 import { TransferSink } from "#lib/serve/sink.ts";
 
 /**
- * Pause and stop.
- *
- * The engine polls `shouldStop()` BETWEEN files only (engine.ts:130). So pause
- * means "finish what is in flight, then hold" — it is not a preemption, and
- * saying otherwise would be a lie the dashboard cannot keep. The same mechanism
- * serves `q` and Ctrl-C, which is why both stay resumable: the journal, not this
- * flag, is what makes a stopped run resumable.
+ * The engine polls `shouldStop()` between files only, so pause means "finish the
+ * file in flight, then hold". The journal, not this flag, makes a stop resumable.
  */
 export interface TransferControl {
   pause(): void;
@@ -258,11 +240,8 @@ async function gather(
       quietSeconds: config.quiet_seconds,
       deviceConfig,
     });
-    // The serve seam re-labels markers for the Plan frame; the RUN reaches the
-    // engine directly and would otherwise copy them. One predicate, both
-    // paths — a plan that says "skipped" and a run that copies is the exact
-    // divergence this guards against. A marker is excluded rather than dropped
-    // so the transfer's own totals still explain themselves.
+    // The run reaches the engine directly, so markers must be excluded here too:
+    // a plan that says "skipped" and a run that copies is the divergence this guards.
     all.push(
       ...found.map((candidate) =>
         isMarkerFile(candidate.srcPath) && candidate.verdict !== "excluded"

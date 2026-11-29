@@ -1,27 +1,8 @@
 /**
- * Where the app remembers what a person chose.
- *
- * The engine owns the library: the journal, the config, the run history. None of
- * that belongs here. What belongs here is the *shape of the next screen* — which
- * filter was in force, whether the drive-wide scan was selected, whether the
- * purge was re-reading both ends. Losing those on every tab switch was the bug
- * this module exists to fix, and losing them on a restart is the same bug with a
- * bigger blast radius.
- *
- * Why not the database:
- *
- *  - The engine's SQLite file is the LIBRARY. UI preferences are per-window, not
- *    per-drive, and writing them into the journal's database would mean the
- *    desktop app and the CLI disagreeing about what a config table is for.
- *  - `src/index` (the journal) is the library's schema. A new table there would
- *    couple the app's window prefs to the journal.
- *  - Tauri's own precedent is a small file: `tauri-plugin-window-state` persists
- *    window geometry to disk and never opens a database. `localStorage` is the
- *    same idea without a new dependency, and it is already how the theme and the
- *    UI scale are stored.
- *
- * Everything here is best-effort. A blocked or full store must never stop a
- * screen from working; it just means the choice is not remembered.
+ * Where the app remembers what a person chose: the *shape of the next screen*,
+ * never the library — that is the engine's. Tauri's precedent and the theme
+ * store both use `localStorage`, so no new table and no new dependency. All of
+ * it is best-effort: a blocked store must not stop a screen working.
  */
 
 /** The keys. Exported so a test can assert the exact names. */
@@ -58,12 +39,9 @@ export function browserPrefs(): PrefStore | null {
 }
 
 /**
- * Read one preference, through a validator.
- *
- * The validator is the point: `localStorage` is shared with every past version
- * of the app, so a value written by an older build must be *rejected* rather
- * than trusted. A rejected value falls back to the default, which is always a
- * usable state — never an error.
+ * Read one preference through a validator. `localStorage` is shared with every
+ * past version of the app, so an older build's value is rejected, not trusted:
+ * a rejected value falls back to a usable default, never an error.
  */
 export function readPref<T>(
 	store: PrefStore | null,
@@ -92,9 +70,7 @@ export function writePref(store: PrefStore | null, key: string, value: unknown):
 }
 
 // --- validators -------------------------------------------------------------
-//
-// Each one takes `unknown` and returns the value or `null`. They are deliberately
-// narrow: a boolean is a boolean, a scope is one of two strings.
+// Each takes `unknown` and returns the value or `null`; deliberately narrow.
 
 export function asBoolean(value: unknown): boolean | null {
 	return typeof value === 'boolean' ? value : null;

@@ -1,25 +1,16 @@
 /**
  * The phone folders a pull copies from, as values rather than pixels.
  *
- * The engine reads each device's sources from `config.devices[<id>].roots` and
- * never guesses one: an empty list makes a plan empty and a run report success
- * having copied nothing. So the arithmetic that stands between a person and a
- * working pull lives here — why a folder already covered by another cannot be
- * added twice, what the trail to it reads as, and the sentence that says what
- * an empty list costs.
- *
- * No Svelte import: `bun test` drives every rule here directly.
+ * The engine reads `config.devices[<id>].roots` and never guesses one: an empty
+ * list means a run that reports success having copied nothing. No Svelte import.
  */
 import type { BrowseEntry } from '#lib/engine/protocol.ts';
 import { plural } from '#lib/util/format.ts';
 import { isInsideMount } from '#lib/util/mount.ts';
 
 /**
- * As high as the browser goes.
- *
- * `/sdcard` is what a person calls internal storage; it is a symlink to
- * `/storage/self/primary`, and browsing above it would show paths that are not
- * folders a pull should ever be pointed at.
+ * `/sdcard` is internal storage — a symlink to `/storage/self/primary`. Browsing
+ * above it would show paths a pull must never be pointed at.
  */
 export const PHONE_ROOT = '/sdcard';
 
@@ -107,13 +98,8 @@ export function dirEntries(entries: readonly BrowseEntry[]): BrowseEntry[] {
 }
 
 /**
- * Add one folder, or hand back the SAME array.
- *
- * Same array because "already covered" is a message, not a change: adding a
- * folder under an existing root copies nothing new, and adding a folder that
- * already contains one would replace a narrow choice with a broad one the
- * person did not ask for. Identity is the signal, so the caller never has to
- * re-derive the rule.
+ * Add one folder, or return the SAME array: "already covered" is a message, not
+ * a change. Identity of the array is how the caller knows nothing happened.
  */
 export function addRoot(roots: string[], path: string): string[] {
 	const clean = normalizePath(path);
@@ -125,12 +111,9 @@ export function addRoot(roots: string[], path: string): string[] {
 }
 
 /**
- * What adding `path` would do to the list, in one place.
- *
- * Four answers, and the last one is why this exists: picking `/sdcard/Download`
- * when `/sdcard/Download/Move` is configured is a person saying "all of it",
- * not a mistake. Refusing it dead-ends the dialog; offering the replacement
- * keeps the intent and says what changes.
+ * What adding `path` would do. The `replaces` case is why this exists: choosing
+ * a folder that contains a configured one is "all of it", not a mistake, so it
+ * is offered rather than refused.
  */
 export type RootVerdict =
 	| { kind: 'free' }
@@ -172,13 +155,7 @@ export function rootsSentence(roots: readonly string[]): string {
 	return roots.length === 0 ? 'no folders yet' : plural(roots.length, 'folder');
 }
 
-/**
- * What the configured folders mean for the next pull, in one sentence.
- *
- * The empty case is the most important sentence in the app today: the engine
- * copies nothing without roots, so a run that "succeeds" would be a lie about
- * work that never started.
- */
+/** What the folders mean for the next pull. The empty case says nothing is copied. */
 export function describeConsequence(roots: readonly string[]): string {
 	if (roots.length === 0) return 'With no folders, a pull copies nothing.';
 	if (roots.length === 1) return 'A pull copies every file under this folder.';

@@ -1,10 +1,6 @@
 /**
- * Relative time and calendar days, on `Intl` — no date library.
- *
- * `Intl.RelativeTimeFormat` is Baseline since 2020 and present in the shipped
- * WebKitGTK; date-fns/dayjs would still leave the wording ("left", "ago") to us.
- * The thresholds below are the only opinionated part, and they never overstate
- * elapsed time. See AGENTS.md.
+ * Relative time and calendar days, on `Intl` — no date library. The cutoffs are
+ * the only opinionated part, and they never overstate elapsed time.
  */
 /** Noon-to-noon-ish boundaries, in milliseconds. */
 const MINUTE = 60_000;
@@ -27,16 +23,9 @@ function formatter(style: RelativeStyle, locale?: string): Intl.RelativeTimeForm
 }
 
 /**
- * The unit a gap is best described in, and how many of it.
- *
- * The cutoffs are the interesting part, and they are chosen so a phrase never
- * claims MORE time than passed: 59 minutes stays "59 minutes ago" rather than
- * rounding up to an unhedged "1 hour ago", and 1 h 59 min stays "1 hour" for the
- * same reason. Sub-hour units round (a person does not want "43.7 minutes"),
- * larger ones floor.
- *
- * Anything within 36 hours is "yesterday"/"tomorrow" rather than "1 day ago",
- * because a person means the calendar, not a 24-hour count.
+ * The unit a gap is best described in, and how many of it. Cutoffs never claim
+ * MORE time than passed; 36 h either way is "yesterday"/"tomorrow", the
+ * calendar rather than a 24-hour count.
  */
 function pick(diffMs: number): [Intl.RelativeTimeFormatUnit, number] {
 	const magnitude = Math.abs(diffMs);
@@ -66,11 +55,8 @@ function pick(diffMs: number): [Intl.RelativeTimeFormatUnit, number] {
 }
 
 /**
- * `just now`, `5 minutes ago`, `yesterday`, `in 10 minutes`.
- *
- * One function for both directions on purpose: a timestamp slightly in the
- * future (clock skew between the engine and the window) must read as "in 2
- * minutes", not as "2 minutes ago".
+ * `just now`, `5 minutes ago`, `in 10 minutes`. One function for both
+ * directions, so clock skew between engine and window reads as "in 2 minutes".
  */
 export function relativeTime(
 	atMs: number,
@@ -104,12 +90,8 @@ export function ageOf(
 }
 
 /**
- * A local calendar day as `YYYY-MM-DD`.
- *
- * NOT `toISOString().slice(0, 10)`: that is the UTC day, and this machine runs
- * at UTC+1, so a file moved to the trash at 00:30 local was filed under
- * YESTERDAY. The trash folder is a date a person can recognise, so it has to be
- * the date on THEIR calendar.
+ * A local calendar day as `YYYY-MM-DD`. NOT `toISOString().slice(0, 10)`: that
+ * is the UTC day, so a 00:30 local trash file would be filed under yesterday.
  */
 export function localDayKey(date: Date = new Date()): string {
 	const pad = (n: number): string => String(n).padStart(2, '0');
@@ -117,11 +99,8 @@ export function localDayKey(date: Date = new Date()): string {
 }
 
 /**
- * How old a `YYYY-MM-DD` folder is: `today`, `yesterday`, `3 days ago`.
- *
- * Parsed as LOCAL midnight, so "yesterday" means the day before on this
- * calendar. A key that is not a date is returned unchanged — a folder someone
- * renamed by hand should be shown, not silently dropped.
+ * How old a `YYYY-MM-DD` folder is. Parsed as LOCAL midnight, so "yesterday"
+ * is the previous day on this calendar. A non-date key is shown unchanged.
  */
 export function dayAge(
 	dayKey: string,

@@ -1,10 +1,7 @@
 /**
  * Client for `crates/portage-scan`: spawn, deadline, JSON in/out.
- *
- * The engine keeps every decision; this only walks and hashes. Why Rust at all:
- * a full-path walk of the 2 TB archive took 175 s against 4.1 s by `chdir`, and
- * JavaScript has no `openat`. A missing binary falls back to the JS walker and
- * says so. See AGENTS.md.
+ * The engine keeps every decision; this only walks and hashes. JavaScript has no
+ * `openat`, which is why the walker is Rust (AGENTS.md has the measurement).
  */
 /// <reference types="bun" />
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -57,12 +54,9 @@ export interface ScannerDigestBody {
 }
 
 /**
- * Every place a scanner could be, most specific first.
- *
- * The two that matter in practice: next to the engine binary (that is where
- * Tauri's `externalBin` puts it, in the bundle AND in `src-tauri/binaries/` as
- * `portage-scan-<triple>`), and under `crates/` for a developer running the
- * engine from source.
+ * Every place a scanner could be, most specific first: next to the engine binary
+ * (where Tauri's `externalBin` puts it, in the bundle and in `src-tauri/binaries/`
+ * as `portage-scan-<triple>`), and under `crates/` for an engine run from source.
  */
 export function scannerCandidates(): string[] {
   const found: string[] = [];
@@ -97,11 +91,9 @@ function isExecutableFile(path: string): boolean {
 let cached: string | null | undefined;
 
 /**
- * The scanner to use, or `null`.
- *
- * Cached because a scan asks twice (walk, then digest) and neither should pay
- * for a directory listing. `resetScanner()` exists for tests and for a Settings
- * screen that has just been told to look again.
+ * The scanner to use, or `null`. Cached because a scan asks twice (walk, then
+ * digest) and neither should pay for a directory listing; `resetScanner()` exists
+ * for tests and for a Settings screen told to look again.
  */
 export function resolveScanner(): string | null {
   if (cached !== undefined) return cached;
@@ -116,10 +108,8 @@ export function resetScanner(): void {
 
 /**
  * One JSON request in, one JSON response out.
- *
  * The deadline is enforced by killing the child: a wedged ntfs-3g mount makes a
- * read block forever, and a scan that never returns is indistinguishable from a
- * dead engine.
+ * read block forever, and a scan that never returns looks like a dead engine.
  */
 async function ask<T extends { ok: boolean }>(
   binary: string,

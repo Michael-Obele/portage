@@ -1,8 +1,6 @@
 //! The walker: enumerate regular files under one or more roots.
-//!
-//! The one rule that matters is in `descend`: every path this module resolves is
-//! relative to the directory it is standing in. See the crate docs for the
-//! measurement that makes this worth a hand-written walker.
+//! Every path `descend` resolves is relative to the directory it stands in; see
+//! AGENTS.md "Traps" for why that is worth a hand-written walker.
 
 use std::fs;
 use std::path::Path;
@@ -168,11 +166,8 @@ impl<'a> Walker<'a> {
                 Some(name) => name.to_owned(),
                 None => {
                     // A name that is not valid UTF-8 cannot cross the JSON wire
-                    // intact, so it is REPORTED rather than mangled: a lossy name
-                    // produces a path that does not exist, and a silently dropped
-                    // file is the \"0 duplicates\" lie this app is built against.
-                    // The JS walker drops these too; the difference is that this
-                    // one says so.
+                    // intact, so it is reported rather than mangled — a dropped
+                    // file is the "0 duplicates" lie this app is built against.
                     self.note_error(&raw.to_string_lossy(), "the name is not valid UTF-8");
                     continue;
                 }
@@ -715,9 +710,7 @@ mod tests {
     #[test]
     fn a_name_that_is_not_utf8_is_reported_rather_than_mangled() {
         // A lossy name would produce a path that does not exist, so the file is
-        // skipped AND counted. The JS walker silently drops these too; the
-        // difference is that this one says so, which keeps "0 duplicates" from
-        // being a claim about a tree it did not fully read.
+        // skipped AND counted: "0 duplicates" must not describe an unread tree.
         use std::os::unix::ffi::OsStringExt;
         let tree = TempTree::new("nonutf8");
         let name =
