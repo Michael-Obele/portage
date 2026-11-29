@@ -71,7 +71,7 @@ describe("§6 rule 10 — the deliberate break", () => {
     try {
       const a = await put(root, "Anime/Frieren S01/ep01.mkv", 4096);
       const b = await put(root, "Anime/Frieren S01/ep01 (copy).mkv", 4096);
-      const report = await scanDuplicates({ roots: [root] });
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
       const g = report.groups.find((x) => x.tier === 1);
       expect(g).toBeDefined();
       const paths = g!.members.map((m) => m.path).sort();
@@ -414,7 +414,7 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
     try {
       await put(root, "Anime/x.mkv", 4096);
       await put(root, "Anime/y.mkv", 4096);
-      const report = await scanDuplicates({ roots: [root] });
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
       const all = report.groups[0]!.members.map((m) => m.path);
       const result = await applySelection(report, all, { destRoot: root });
       expect(result.moved).toHaveLength(0);
@@ -436,7 +436,7 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
     try {
       await put(root, "Anime/x.mkv", 4096);
       await put(root, "Anime/y.mkv", 4096);
-      const report = await scanDuplicates({ roots: [root] });
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
       const [first, second] = report.groups[0]!.members.map((m) => m.path);
 
       const one = await applySelection(report, [first!], { destRoot: root });
@@ -451,6 +451,35 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
       ).toBe(true);
       // And the last copy is still where it was.
       expect(await Bun.file(second!).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a second move onto an occupied trash path refuses instead of overwriting", async () => {
+    // The trash is not a place to lose things: a re-created file moved again on
+    // the same day would land on the same path, and a bare rename REPLACES it.
+    const root = await drive();
+    try {
+      await put(root, "Anime/x.mkv", 4096, 0x41);
+      await put(root, "Anime/y.mkv", 4096, 0x41);
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
+      // The member whose trash path the squatter occupies — order is the
+      // engine's, so pick by path rather than by index.
+      const target = report.groups[0]!.members.find((m) => m.path.endsWith("/Anime/x.mkv"))!.path;
+
+      const trashRoot = join(root, ".portage/trash/2026-10-03");
+      const occupied = join(trashRoot, "Anime/x.mkv");
+      await mkdir(join(trashRoot, "Anime"), { recursive: true });
+      await Bun.write(occupied, "squatter");
+
+      const result = await applySelection(report, [target], { destRoot: root, trashRoot });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused[0]?.reason).toContain("already exists in the trash");
+      // Both the squatter and the source are untouched.
+      expect(await Bun.file(occupied).text()).toBe("squatter");
+      expect(await Bun.file(target).exists()).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -559,7 +588,7 @@ describe("--json parity", () => {
     try {
       await put(root, "Anime/x.mkv", 4096);
       await put(root, "Anime/y.mkv", 4096);
-      const report = await scanDuplicates({ roots: [root] });
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
       expect(report.scannedFiles).toBe(2);
       expect(report.scannedBytes).toBe(8192);
       expect(report.tier1Count).toBe(1);

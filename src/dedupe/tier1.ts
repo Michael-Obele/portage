@@ -105,10 +105,14 @@ function eligibleForKeep(members: DupeMember[]): DupeMember[] {
 export async function fullHashes(
   candidates: Candidate[],
   io?: ScanIo,
+  signal?: AbortSignal,
 ): Promise<Map<string, string | null>> {
-  if (io) return io.digests(candidates, "full");
+  if (io) return io.digests(candidates, "full", signal);
   const out = new Map<string, string | null>();
-  for (const c of candidates) out.set(c.path, await sha256File(c.path));
+  for (const c of candidates) {
+    if (signal?.aborted) throw new Error("the scan was cancelled");
+    out.set(c.path, await sha256File(c.path));
+  }
   return out;
 }
 
@@ -145,6 +149,7 @@ export async function findByteIdentical(
   candidates: Candidate[],
   onProgress?: (message: string) => void,
   io?: ScanIo,
+  signal?: AbortSignal,
 ): Promise<ByteIdenticalResult> {
   if (candidates.length === 0) return { groups: [], unreadable: 0 };
 
@@ -158,7 +163,7 @@ export async function findByteIdentical(
   // Stage 2 — sample hash. REJECTS ONLY; it can never confirm a duplicate.
   onProgress?.(`sampling ${sized.length} same-size files`);
   const samples = io
-    ? await io.digests(sized, "sample")
+    ? await io.digests(sized, "sample", signal)
     : new Map(
         await Promise.all(
           sized.map(async (c) => [c.path, await sampleHash(c.path)] as const),
@@ -177,7 +182,7 @@ export async function findByteIdentical(
 
   // Stage 3 — full hash. THIS is what makes "identical" true.
   onProgress?.(`verifying ${sampled2.length} candidates byte for byte`);
-  const hashes = await fullHashes(sampled2, io);
+  const hashes = await fullHashes(sampled2, io, signal);
 
   const confirmed = buckets(
     sampled2.map((c) => ({ candidate: c, hash: hashes.get(c.path) ?? null })),

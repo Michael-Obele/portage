@@ -15,7 +15,7 @@
  * pending-action register, and refuse the WHOLE call if any key is unknown —
  * there is no partial delete.
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as v from "valibot";
 
 import { Adb, selectReady, type DeviceInfo } from "#lib/device/adb.ts";
@@ -29,7 +29,7 @@ import {
 } from "#lib/config/load.ts";
 import { CONFIG_KEYS, FIELD_SCHEMAS, STATE_DIR } from "#lib/config/schema.ts";
 import { Journal } from "#lib/index/journal.ts";
-import { isMarkerFile, localDayKey } from "#lib/util/paths.ts";
+import { isMarkerFile, localDayKey, resolveInside } from "#lib/util/paths.ts";
 import { probeDestination } from "#lib/index/recovery.ts";
 import {
   buildPlan,
@@ -41,9 +41,11 @@ import { scanDevice, summarise, type Candidate } from "#lib/scan/scan.ts";
 import { AdbTransport } from "#lib/xfer/adb.ts";
 import { applyPurge, planPurge, type PurgePlan } from "#lib/xfer/purge.ts";
 import { applySelection, scanDuplicates } from "#lib/dedupe/index.ts";
+import { DEFAULT_LEVEL, DEFAULT_MODE } from "#lib/dedupe/types.ts";
 import { defaultScanIo, resilientScanIo } from "#lib/dedupe/scan-io.ts";
 import { emptyTrash, readTrash } from "#lib/dedupe/trash.ts";
-import { diskSpaceAsync, type DiskSpace } from "#lib/util/fs.ts";
+import { ensureDirTracked, moveFile } from "#lib/util/durable.ts";
+import { diskSpaceAsync, statSafe, type DiskSpace } from "#lib/util/fs.ts";
 import { PROBE_TIMEOUT_MS, breakerFor, probe, statDrive } from "#lib/util/probe.ts";
 import type { Output } from "#lib/output/output.ts";
 import { doctor as doctorCommand } from "#lib/serve/doctor.ts";
@@ -65,6 +67,8 @@ import {
 import type { Frames } from "#lib/serve/frames.ts";
 import { PendingRegister } from "#lib/serve/pending.ts";
 import { RunController, type PullRunArgs } from "#lib/serve/run.ts";
+import { DupeScanController, rootsKeyOf } from "#lib/serve/scan.ts";
+import { MoveRegister } from "#lib/serve/moves.ts";
 import {
   ArgsSchemas,
   COMMAND_TYPES,
@@ -72,6 +76,7 @@ import {
   EnvelopeSchema,
   isCommandType,
   type ArgsFor,
+  type DupesFramePayload,
   type WireDupeGroup,
   type WireError,
 } from "#lib/serve/protocol.ts";
@@ -86,6 +91,10 @@ export interface ServeContext {
   frames: Frames;
   pending: PendingRegister;
   runs: RunController;
+  /** Started duplicate scans: background work, a reusable walk, a real cancel. */
+  scans: DupeScanController;
+  /** What this engine moved to the trash, so a move can be undone. */
+  moves: MoveRegister;
   logger: Logger;
   /** Re-read per command, so a `config.set` takes effect on the next one. */
   resolveConfig(): Promise<ResolvedConfig>;
@@ -101,6 +110,8 @@ export interface ContextInit {
   frames: Frames;
   pending?: PendingRegister;
   runs?: RunController;
+  scans?: DupeScanController;
+  moves?: MoveRegister;
   logger?: Logger;
   resolveConfig?: () => Promise<ResolvedConfig>;
   adb?: () => Promise<Adb | null>;
@@ -127,6 +138,8 @@ export function createContext(init: ContextInit): ServeContext {
     frames: init.frames,
     pending: init.pending ?? new PendingRegister(),
     runs: init.runs ?? new RunController(init.frames),
+    scans: init.scans ?? new DupeScanController(),
+    moves: init.moves ?? new MoveRegister(),
     logger: init.logger ?? silentLogger,
     resolveConfig,
     adb,
@@ -682,6 +695,9 @@ const handlerTable = {
   "pull.start": async (args: ArgsFor<"pull.start">, ctx: ServeContext) => {
     const adb = await requireAdb(ctx);
     const resolved = await ctx.resolveConfig();
+    // A copy writes new files onto the drive, so a cached walk is stale from
+    // here on. Cheap to drop, expensive to trust.
+    ctx.scans.invalidate();
     // A config check — no scan, no journal, no run. A device with no source
     // folders has nothing to copy, and a run that "succeeds" having copied
     // nothing is worse than a refusal. ONE configured device is enough: a run
@@ -757,18 +773,9 @@ const handlerTable = {
     const destRoot = requireDestRoot(resolved.config);
     const roots =
       args.roots && args.roots.length > 0 ? args.roots : rootsFor(resolved);
-
-    const report = await scanDuplicates({
-      roots,
-      tier: args.tier,
-      suggest: true,
-      // Progress goes on the WIRE, not just a debug log: a whole-drive scan can
-      // run for hours and cannot be cancelled mid-command.
-      onProgress: (message) => {
-        ctx.logger.debug(message);
-        ctx.frames.log("info", message);
-      },
-    });
+    // `tier` predates `mode`; a caller that still sends it gets the old path.
+    const mode = args.mode ?? (args.tier !== undefined ? "identical" : DEFAULT_MODE);
+    const level = args.similarity ?? DEFAULT_LEVEL;
 
     // The trash directory is computed ONCE, here, and stored — so the sheet the
     // UI shows and the directory the move lands in are the same string.
@@ -779,77 +786,164 @@ const handlerTable = {
       localDayKey(),
     );
 
-    const paths = new Map<string, string>();
-    const sizes = new Map<string, number>();
-    let index = 0;
-    const groups: WireDupeGroup[] = report.groups.map((group) => ({
-      id: group.id,
-      tier: group.tier,
-      reason: group.reason,
-      label: group.label,
-      reclaimableBytes: group.reclaimableBytes,
-      members: group.members.map((member) => {
-        // The key is the ONLY thing the UI may send back. It names no path.
-        const key = `k${index++}`;
-        paths.set(key, member.path);
-        sizes.set(key, member.size);
-        return {
-          key,
-          path: member.path,
-          relative: member.relative,
-          size: member.size,
-          hash: member.hash,
-          keep: member.keep,
-          score: member.score,
-          scoreReason: member.scoreReason,
-          suspicious: member.suspicious,
-        };
-      }),
-    }));
+    const cacheKey = rootsKeyOf(roots);
+    // Captured BEFORE the walk: if the drive changes while it runs, the walk
+    // that lands is from the old drive and must not become the cache.
+    const walkGeneration = ctx.scans.walkGeneration;
+    // A fresh press re-reads the drive; a re-compare after a mode change reuses
+    // the walk this engine already did, which is what makes it instant.
+    const reused = args.refresh ? null : ctx.scans.cachedWalk(cacheKey);
 
-    const entry = ctx.pending.insert({
-      kind: "dupes",
-      paths,
-      sizes,
-      bytes: [...sizes.values()].reduce((total, n) => total + n, 0),
-      trashDir,
-      destRoot,
-      report,
+    const started = ctx.scans.start(async (scanId, signal) => {
+      const beganAt = Date.now();
+      const progress = (message: string) => {
+        ctx.logger.debug(message);
+        ctx.frames.log("info", message);
+      };
+      // Every frame the scan can emit carries a full report shape. A terminal
+      // frame with no report fills these with zeros and says `phase`, so a
+      // screen never mistakes a stop for "no duplicates found".
+      const empty: DupesFramePayload = {
+        scanId,
+        groups: [],
+        tier1Count: 0,
+        tier2Count: 0,
+        tier3Count: 0,
+        mode,
+        level,
+        comparedNames: 0,
+        reclaimableBytes: 0,
+        scannedFiles: 0,
+        scannedBytes: 0,
+        truncated: [],
+        unparsed: [],
+        unreadableFiles: 0,
+        phase: "done",
+        message: null,
+        durationMs: 0,
+        walkCached: reused !== null,
+        io: {
+          via: "glob",
+          elapsedMs: 0,
+          dirs: 0,
+          errors: [],
+          errorCount: 0,
+          deepest: null,
+          depthLimited: 0,
+          scannerError: null,
+        },
+      };
+
+      try {
+        const report = await scanDuplicates({
+          roots,
+          mode,
+          level,
+          suggest: true,
+          onProgress: progress,
+          ...(reused !== null ? { walk: reused } : {}),
+          onWalk: (outcome) => ctx.scans.rememberWalk(cacheKey, outcome, walkGeneration),
+          signal,
+        });
+
+        const paths = new Map<string, string>();
+        const sizes = new Map<string, number>();
+        let index = 0;
+        const groups: WireDupeGroup[] = report.groups.map((group) => ({
+          id: group.id,
+          tier: group.tier,
+          reason: group.reason,
+          label: group.label,
+          reclaimableBytes: group.reclaimableBytes,
+          members: group.members.map((member) => {
+            // The key is the ONLY thing the UI may send back. It names no path.
+            const key = `k${index++}`;
+            paths.set(key, member.path);
+            sizes.set(key, member.size);
+            return {
+              key,
+              path: member.path,
+              relative: member.relative,
+              size: member.size,
+              hash: member.hash,
+              keep: member.keep,
+              score: member.score,
+              scoreReason: member.scoreReason,
+              suspicious: member.suspicious,
+            };
+          }),
+        }));
+
+        // The id the start answer already published, so apply and the frame
+        // agree on which scan the keys belong to.
+        ctx.pending.insert(
+          {
+            kind: "dupes",
+            paths,
+            sizes,
+            bytes: [...sizes.values()].reduce((total, n) => total + n, 0),
+            trashDir,
+            destRoot,
+            report,
+          },
+          scanId,
+        );
+
+        ctx.frames.dupes({
+          ...empty,
+          groups,
+          tier1Count: report.tier1Count,
+          tier2Count: report.tier2Count,
+          tier3Count: report.tier3Count ?? 0,
+          comparedNames: report.comparedNames ?? 0,
+          reclaimableBytes: report.reclaimableBytes,
+          scannedFiles: report.scannedFiles,
+          scannedBytes: report.scannedBytes,
+          truncated: report.truncated,
+          unparsed: report.unparsed,
+          unreadableFiles: report.unreadableFiles ?? 0,
+          io: report.io ?? empty.io,
+          phase: "done",
+          durationMs: Date.now() - beganAt,
+        });
+      } catch (error) {
+        const cancelled = signal.aborted;
+        ctx.frames.dupes({
+          ...empty,
+          phase: cancelled ? "cancelled" : "failed",
+          message: cancelled
+            ? "the scan was stopped"
+            : error instanceof Error
+              ? error.message
+              : String(error),
+          durationMs: Date.now() - beganAt,
+        });
+      }
     });
 
-    ctx.frames.dupes({
-      scanId: entry.id,
-      groups,
-      tier1Count: report.tier1Count,
-      tier2Count: report.tier2Count,
-      reclaimableBytes: report.reclaimableBytes,
-      scannedFiles: report.scannedFiles,
-      scannedBytes: report.scannedBytes,
-      truncated: report.truncated,
-      unparsed: report.unparsed,
-      unreadableFiles: report.unreadableFiles ?? 0,
-      // Which walker ran, and how long it took. `via: "glob"` is the honest
-      // explanation for a scan that took three minutes. `scanDuplicates` always
-      // sets `io`; the fallback exists only so a hand-built report cannot crash
-      // the wire, and it SAYS it does not know rather than blaming a walker.
-      io: report.io ?? {
-        via: "glob",
-        elapsedMs: 0,
-        dirs: 0,
-        errors: [],
-        errorCount: 0,
-        deepest: null,
-        depthLimited: 0,
-        scannerError: "this report did not say which walker ran",
-      },
-    });
+    if (!started.ok) throw preconditionError(started.reason, started.fix);
+
+    // Answer AT ONCE. The report is the `dupes` frame, which is what the screen
+    // reads; waiting here is what used to freeze the loop for hours.
     return {
-      scanId: entry.id,
-      groups: groups.length,
-      keys: paths.size,
-      reclaimableBytes: report.reclaimableBytes,
+      scanId: started.scanId,
+      started: true,
+      groups: 0,
+      keys: 0,
+      reclaimableBytes: 0,
       trashDir,
     };
+  },
+
+  "dupes.cancel": (args: ArgsFor<"dupes.cancel">, ctx: ServeContext) => {
+    const result = ctx.scans.cancel(args.scanId);
+    if (!result.ok) {
+      throw preconditionError(
+        result.effect,
+        "start a scan first, or wait for the running one to finish",
+      );
+    }
+    return { cancelled: true, effect: result.effect };
   },
 
   "dupes.apply": async (args: ArgsFor<"dupes.apply">, ctx: ServeContext) => {
@@ -905,6 +999,25 @@ const handlerTable = {
       destRoot: entry.destRoot,
       ...(entry.trashDir ? { trashRoot: entry.trashDir } : {}),
     });
+    // Files moved, so any cached walk now describes a drive that is not there.
+    ctx.scans.invalidate();
+    // Remember where each file came from. This is what makes the move undoable
+    // at all: the trash kept the bytes, but nothing recorded the origin.
+    const day = entry.trashDir === null ? "" : (entry.trashDir.split("/").pop() ?? "");
+    const rootPrefix = `${entry.destRoot.replace(/\/+$/, "")}/`;
+    for (const moved of result.moved) {
+      ctx.moves.add({
+        from: moved.from,
+        to: moved.to,
+        relative: moved.from.startsWith(rootPrefix)
+          ? moved.from.slice(rootPrefix.length)
+          : moved.from,
+        name: moved.from.split("/").pop() ?? moved.from,
+        size: moved.bytes,
+        root: entry.destRoot,
+        day,
+      });
+    }
     ctx.frames.notice(
       result.refused.length > 0 ? "warn" : "info",
       `moved ${result.moved.length} file(s) to trash; ${result.refused.length} refused`,
@@ -1082,6 +1195,8 @@ const handlerTable = {
       looseBytes: status.looseBytes,
       totalFiles: status.totalFiles,
       totalBytes: status.totalBytes,
+      // What this engine moved here, so the panel can offer to put it back.
+      moves: ctx.moves.list(destRoot),
     });
 
     const read = await readFreeSpace(ctx, destRoot);
@@ -1191,6 +1306,11 @@ const handlerTable = {
       );
     }
     const result = await emptyTrash(entry.destRoot, targets, io);
+    // Forget only the records whose file is REALLY gone. A refused delete
+    // leaves the bytes in the trash, so its undo must survive.
+    for (const record of ctx.moves.all()) {
+      if ((await statSafe(record.to)) === null) ctx.moves.forget(record.key);
+    }
     // Already deleted: an unanswered read here is reported as unknown.
     const afterRead = await readFreeSpace(ctx, entry.destRoot);
     const after = afterRead.ok ? afterRead.space : null;
@@ -1216,6 +1336,96 @@ const handlerTable = {
       path: result.path,
       reason: result.reason ?? null,
     };
+  },
+
+  /**
+   * Put moved files back where they came from. THE undo.
+   *
+   * Safe by construction, not by confirmation: it only ever moves a file the
+   * engine itself put in the trash, it verifies the trash file and the original
+   * path on disk, and it REFUSES rather than overwrite a file that has since
+   * appeared where the old one belongs. So no typed-word sheet — a restore that
+   * cannot destroy anything does not need one.
+   */
+  "trash.restore": async (args: ArgsFor<"trash.restore">, ctx: ServeContext) => {
+    const resolved = await ctx.resolveConfig();
+    const destRoot = requireDestRoot(resolved.config);
+
+    // ANY unknown key refuses the WHOLE call, exactly like dupes.apply: a list
+    // that half-exists is a list the person never saw.
+    const records = [];
+    const unknown = [];
+    for (const key of args.keys) {
+      const record = ctx.moves.get(key);
+      if (record !== null) records.push(record);
+      else unknown.push(key);
+    }
+    if (unknown.length > 0) {
+      throw preconditionError(
+        `refused: ${unknown.length} key(s) are not in this engine's move list`,
+        "the list lives for one engine run — reload the trash panel and restore from there; nothing was moved",
+      );
+    }
+
+    const restored: Array<{ relative: string; size: number }> = [];
+    const refused: Array<{ relative: string; reason: string }> = [];
+    let bytesRestored = 0;
+
+    for (const record of records) {
+      // §6 rule 6, the same gate the move obeyed: never write outside the drive.
+      const target = resolveInside(destRoot, record.from);
+      if (target === null) {
+        refused.push({ relative: record.relative, reason: "outside dest_root" });
+        continue;
+      }
+      // The model is a snapshot; the drive is the truth. Both ends are checked.
+      const inTrash = await statSafe(record.to);
+      if (inTrash === null) {
+        refused.push({
+          relative: record.relative,
+          reason: "no longer in the trash; it may have been emptied",
+        });
+        continue;
+      }
+      if (inTrash.isDir || inTrash.size !== record.size) {
+        refused.push({
+          relative: record.relative,
+          reason: "the trash file is not the one that was moved; nothing was restored",
+        });
+        continue;
+      }
+      // The parent FIRST: a folder that cannot be read must refuse before the
+      // target check, because `statSafe` reports unreadable as absent.
+      const dirOutcome = await ensureDirTracked(dirname(target), destRoot);
+      if (dirOutcome.kind === "failed") {
+        refused.push({ relative: record.relative, reason: dirOutcome.reason });
+        continue;
+      }
+      const taken = await statSafe(target);
+      if (taken !== null) {
+        refused.push({
+          relative: record.relative,
+          reason: "a file already exists at the original path; nothing was overwritten",
+        });
+        continue;
+      }
+      const outcome = await moveFile(destRoot, record.to, target);
+      if (outcome.kind === "failed") {
+        refused.push({ relative: record.relative, reason: outcome.reason });
+        continue;
+      }
+      ctx.moves.forget(record.key);
+      restored.push({ relative: record.relative, size: record.size });
+      bytesRestored += record.size;
+    }
+
+    // Files came back onto the drive, so a cached walk is out of date.
+    if (restored.length > 0) ctx.scans.invalidate();
+    ctx.frames.notice(
+      refused.length > 0 ? "warn" : "info",
+      `restored ${restored.length} file(s) from the trash; ${refused.length} refused`,
+    );
+    return { restored: restored.length, refused, bytesRestored };
   },
 
   shutdown: async (_args: unknown, ctx: ServeContext) => {

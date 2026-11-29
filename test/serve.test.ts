@@ -263,11 +263,13 @@ describe("the one-answer rule", () => {
         ["pull.resume", {}],
         ["pull.stop", {}],
         ["dupes.scan", {}],
+        ["dupes.cancel", {}],
         ["dupes.apply", { scanId: "nope", keys: ["k0"] }],
         ["purge.plan", {}],
         ["purge.apply", { planId: "nope", keys: ["k0"] }],
         ["trash.status", {}],
         ["trash.empty", { trashId: "nope" }],
+        ["trash.restore", { keys: ["nope"] }],
         ["shutdown", {}],
       ];
       // The command list is exactly the protocol's, so a new command cannot
@@ -1134,11 +1136,11 @@ describe("the read-only commands do real work", () => {
     try {
       await mkdir(join(drive.root, "Anime"), { recursive: true });
       await Bun.write(
-        join(drive.root, "Anime", "a.mkv"),
+        join(drive.root, "Anime", "photo.jpg"),
         new Uint8Array(4096).fill(0x41),
       );
       await Bun.write(
-        join(drive.root, "Anime", "b.mkv"),
+        join(drive.root, "Anime", "photo (1).jpg"),
         new Uint8Array(4096).fill(0x41),
       );
 
@@ -1154,6 +1156,8 @@ describe("the read-only commands do real work", () => {
       });
 
       await dispatch(cmd("d1", "dupes.scan", {}), ctx);
+      // The scan is backgrounded, so its report frame lands after the answer.
+      await ctx.scans.settle();
       const dupes = one(c.frames(), "dupes");
       expect(dupes.groups.length).toBe(1);
       const member = dupes.groups[0]!;
@@ -1188,6 +1192,89 @@ describe("the read-only commands do real work", () => {
       expect(applied.ok).toBe(true);
       const after = (await readdir(join(drive.root, "Anime"))).sort();
       expect(after.length).toBe(1);
+    } finally {
+      await drive.cleanup();
+    }
+  });
+
+  test("trash.restore puts a moved file back, and never overwrites", async () => {
+    const drive = await makeTempDrive("portage-serve-restore-");
+    try {
+      await mkdir(join(drive.root, "Anime"), { recursive: true });
+      const keep = join(drive.root, "Anime", "photo.jpg");
+      const copy = join(drive.root, "Anime", "photo (1).jpg");
+      const original = new Uint8Array(64).fill(0x5a);
+      await Bun.write(keep, original);
+      await Bun.write(copy, original);
+
+      const c = collector();
+      const frames = connect(c.sink);
+      const ctx = createContext({
+        frames,
+        pending: new PendingRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+      });
+
+      await dispatch(cmd("r1", "dupes.scan", { mode: "name-and-size" }), ctx);
+      await ctx.scans.settle();
+      const report = one(c.frames(), "dupes");
+      const member = report.groups[0]!.members.find((m: { keep: boolean }) => !m.keep)!;
+      // Which member is the keeper is the engine's call, so follow the one it
+      // actually offers rather than guessing at a name.
+      const movedPath = member.path as string;
+      const movedName = movedPath.split("/").pop() as string;
+
+      await dispatch(
+        cmd("r2", "dupes.apply", { scanId: report.scanId, keys: [member.key], confirm: report.scanId }),
+        ctx,
+      );
+      expect(await Bun.file(movedPath).exists()).toBe(false);
+      const applied = answerFor(c.frames(), "r2") as unknown as {
+        data: { moved: Array<{ to: string }> };
+      };
+      const trashedPath = applied.data.moved[0]!.to;
+
+      // The move is remembered, so the trash panel can offer it back.
+      await dispatch(cmd("r3", "trash.status", {}), ctx);
+      const trash = one(c.frames(), "trash");
+      const move = (trash.moves ?? [])[0]!;
+      expect(move).toBeDefined();
+      expect(move.name).toBe(movedName);
+
+      // Something now sits where the file came from: refuse, do not overwrite.
+      const intruder = new Uint8Array(64).fill(0x01);
+      await Bun.write(movedPath, intruder);
+      await dispatch(cmd("r4", "trash.restore", { keys: [move.key] }), ctx);
+      const blocked = answerFor(c.frames(), "r4");
+      const blockedData = (blocked as unknown as { data: { restored: number; refused: unknown[] } }).data;
+      expect(blockedData.restored).toBe(0);
+      expect(blockedData.refused).toHaveLength(1);
+      expect(new Uint8Array(await Bun.file(movedPath).arrayBuffer())).toEqual(intruder);
+
+      // Clear the path and the same key now works, byte for byte.
+      await rm(movedPath, { force: true });
+
+      // A trash file that is not the one that moved (a different size) must be
+      // refused: putting it back would restore the wrong bytes.
+      const originalTrash = await Bun.file(trashedPath).arrayBuffer();
+      await Bun.write(trashedPath, new Uint8Array(8).fill(0x02));
+      await dispatch(cmd("r5a", "trash.restore", { keys: [move.key] }), ctx);
+      const tampered = answerFor(c.frames(), "r5a") as unknown as {
+        data: { restored: number; refused: Array<{ reason: string }> };
+      };
+      expect(tampered.data.restored).toBe(0);
+      expect(tampered.data.refused[0]?.reason).toContain("not the one that was moved");
+      await Bun.write(trashedPath, originalTrash);
+      await dispatch(cmd("r5", "trash.restore", { keys: [move.key] }), ctx);
+      const done = answerFor(c.frames(), "r5");
+      expect((done as unknown as { data: { restored: number } }).data.restored).toBe(1);
+      expect(new Uint8Array(await Bun.file(movedPath).arrayBuffer())).toEqual(original);
+
+      // The key is spent: a second restore of it is a refusal, not a silent no-op.
+      await dispatch(cmd("r6", "trash.restore", { keys: [move.key] }), ctx);
+      expect(answerFor(c.frames(), "r6").ok).toBe(false);
     } finally {
       await drive.cleanup();
     }

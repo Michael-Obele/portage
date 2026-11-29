@@ -68,8 +68,15 @@ export class PendingRegister {
     private readonly newId: () => string = () => globalThis.crypto.randomUUID(),
   ) {}
 
-  /** Issue a fresh id for a new record. The id is opaque: it is not a path. */
-  insert(draft: PendingDraft): PendingEntry {
+  /**
+   * Issue a fresh id for a new record, or use `id` when the caller already
+   * published one.
+   *
+   * A backgrounded scan must answer with its id BEFORE the work finishes, so
+   * the same id is carried from the start answer to the pending record. The id
+   * is still opaque: it is not a path.
+   */
+  insert(draft: PendingDraft, id?: string): PendingEntry {
     const createdAt = this.now();
     // Expired records are dropped here as well as in `get`, because a caller
     // that only ever inserts (a screen polling `trash.status`) would otherwise
@@ -77,7 +84,7 @@ export class PendingRegister {
     this.evictExpired(createdAt);
     const entry: PendingEntry = {
       ...draft,
-      id: this.newId(),
+      id: id ?? this.newId(),
       createdAt,
       expiresAt: createdAt + this.ttlMs,
     };

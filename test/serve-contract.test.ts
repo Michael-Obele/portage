@@ -220,16 +220,22 @@ describe("the engine's answers", () => {
     expect(configAt).toBeLessThan(answerAt);
   });
 
-  test("dupes.scan answers ids and counts, after the dupes frame", async () => {
-    const frames = await session([cmd("u1", "dupes.scan", { tier: 1 })], await tempConfig());
+  test("dupes.scan answers first, then reports in a frame", async () => {
+    const frames = await session([cmd("u1", "dupes.scan", { mode: "name-and-size" })], await tempConfig());
     const answer = onlyAnswer(frames, "u1");
     expect(answer.ok).toBe(true);
     expect(DECLARED["dupes.scan"]).toContainEqual(sortedKeys(answer.data));
+    expect(answer.data).toMatchObject({ started: true });
 
-    const frameAt = frames.findIndex((frame) => frame.type === "dupes");
+    // Deliberately the OTHER order. A scan is backgrounded so the loop can read
+    // `dupes.cancel`; the answer cannot wait for a whole-drive walk, so the
+    // report arrives as a frame after it.
     const answerAt = frames.findIndex((frame) => frame.type === "answer" && frame.id === "u1");
-    expect(frameAt).toBeGreaterThanOrEqual(0);
-    expect(frameAt).toBeLessThan(answerAt);
+    const frameAt = frames.findIndex((frame) => frame.type === "dupes");
+    expect(frameAt).toBeGreaterThan(answerAt);
+    const report = frames[frameAt];
+    if (report?.type !== "dupes") throw new Error("expected a dupes frame");
+    expect(report.phase).toBe("done");
   });
 
   test("status.get answers counts, after the status frame", async () => {
@@ -275,7 +281,8 @@ describe("frame before answer", () => {
     { id: "g1", type: "volumes.list", frame: "volumes" },
     { id: "g2", type: "devices.list", frame: "devices" },
     { id: "g3", type: "config.get", frame: "config" },
-    { id: "g4", type: "dupes.scan", frame: "dupes" },
+    // `dupes.scan` is NOT here: a backgrounded scan answers first and reports
+    // later. Its own test above pins that order deliberately.
     { id: "g5", type: "status.get", frame: "status" },
   ];
 

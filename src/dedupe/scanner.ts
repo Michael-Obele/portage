@@ -229,12 +229,14 @@ export async function scannerDigest(
   binary: string,
   root: string,
   relatives: string[],
-  mode: "sample" | "full"
+  mode: "sample" | "full",
+  signal?: AbortSignal
 ): Promise<ScannerDigestBody> {
   return ask<ScannerDigestBody>(
     binary,
     { command: "digest", root, relatives, mode },
-    DIGEST_TIMEOUT_MS
+    DIGEST_TIMEOUT_MS,
+    signal
   );
 }
 

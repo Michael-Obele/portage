@@ -338,7 +338,17 @@ export interface CommandArgs {
 	'pull.resume': Record<string, never>;
 	'pull.stop': Record<string, never>;
 
-	'dupes.scan': { tier?: 1 | 2 | undefined; roots?: string[] | undefined };
+	'dupes.scan': {
+		tier?: 1 | 2 | undefined;
+		/** `name-and-size` reads no file content; `identical` hashes every byte. */
+		mode?: 'identical' | 'name' | 'name-and-size' | undefined;
+		similarity?: 'exact' | 'high' | 'medium' | 'loose' | undefined;
+		roots?: string[] | undefined;
+		/** `false` reuses the engine's last walk, so a re-compare is instant. */
+		refresh?: boolean | undefined;
+	};
+	/** Stop a running scan. The engine kills the walker; this is a real cancel. */
+	'dupes.cancel': { scanId?: string | undefined };
 	'dupes.apply': { scanId: string; keys: string[]; confirm?: string | undefined };
 
 	'purge.plan': { verifyHash?: boolean | undefined };
@@ -355,6 +365,8 @@ export interface CommandArgs {
 		loose?: boolean | undefined;
 		confirm?: string | undefined;
 	};
+	/** Put moved files back where they came from. Keys, never paths. */
+	'trash.restore': { keys: string[] };
 
 	shutdown: Record<string, never>;
 }
@@ -390,7 +402,8 @@ export const ANSWER_KEYS = {
 	'pull.pause': [['paused', 'effect']],
 	'pull.resume': [['paused', 'effect']],
 	'pull.stop': [['effect']],
-	'dupes.scan': [['scanId', 'groups', 'keys', 'reclaimableBytes', 'trashDir']],
+	'dupes.scan': [['scanId', 'started', 'groups', 'keys', 'reclaimableBytes', 'trashDir']],
+	'dupes.cancel': [['cancelled', 'effect']],
 	'dupes.apply': [
 		['needsConfirm', 'actionId', 'count', 'bytes', 'trashDir'],
 		['moved', 'refused', 'bytesMoved', 'trashDir']
@@ -405,6 +418,7 @@ export const ANSWER_KEYS = {
 		['needsConfirm', 'actionId', 'count', 'bytes', 'trashDir'],
 		['removedDays', 'removedFiles', 'bytesFreed', 'refused', 'freeBytesBefore', 'freeBytesAfter']
 	],
+	'trash.restore': [['restored', 'refused', 'bytesRestored']],
 	doctor: [
 		['checks', 'failed', 'exitCode'],
 		['checks', 'exitCode', 'unreadable']
@@ -520,7 +534,7 @@ export interface WireDupeMember {
 
 export interface WireDupeGroup {
 	id: number;
-	tier: 1 | 2;
+	tier: 1 | 2 | 3;
 	reason: string;
 	label: string | null;
 	members: WireDupeMember[];
@@ -532,6 +546,21 @@ export interface DupesFrame extends Head<'dupes'> {
 	groups: WireDupeGroup[];
 	tier1Count: number;
 	tier2Count: number;
+	/** Name groups: same or similar name, no bytes compared. */
+	tier3Count?: number;
+	/** What the scan compared, so the screen can say it instead of guessing. */
+	mode?: 'identical' | 'name' | 'name-and-size';
+	level?: 'exact' | 'high' | 'medium' | 'loose';
+	/** Distinct names the fuzzy stage looked at. Zero for a hashing scan. */
+	comparedNames?: number;
+	/**
+	 * How the scan ended. `done` carries a report; `cancelled` and `failed` do
+	 * not, and must not paint over one that is already on screen.
+	 */
+	phase?: 'done' | 'cancelled' | 'failed';
+	message?: string | null;
+	durationMs?: number;
+	walkCached?: boolean;
 	reclaimableBytes: number;
 	scannedFiles: number;
 	scannedBytes: number;
@@ -577,6 +606,20 @@ export interface TrashFrame extends Head<'trash'> {
     looseBytes: number;
     totalFiles: number;
     totalBytes: number;
+	/**
+	 * What this engine moved here, newest first, so it can be put back.
+	 *
+	 * A `key` names no path; the engine decides what it points at. Absent on an
+	 * older engine and on a fixture that does not model moves.
+	 */
+	moves?: Array<{
+		key: string;
+		relative: string;
+		name: string;
+		size: number;
+		day: string;
+		at: number;
+	}>;
 }
 
 export interface WirePurgeCandidate {

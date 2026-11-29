@@ -280,7 +280,7 @@ describe("a scanner that will not run", () => {
   test("the scan falls back to the built-in walker instead of failing", async () => {
     const root = await tree();
     try {
-      const report = await scanDuplicates({ roots: [root], io: broken });
+      const report = await scanDuplicates({ roots: [root], io: broken, mode: "identical" });
       // The fallback found both real duplicate pairs: a/b at 128 bytes and the
       // two 4 KiB files under nested/.
       expect(report.tier1Count).toBe(2);

@@ -659,6 +659,14 @@ export function mockDupes(): DupesFrame {
 		],
 		tier1Count: 2,
 		tier2Count: 1,
+		tier3Count: 0,
+		mode: 'identical',
+		level: 'high',
+		comparedNames: 0,
+		phase: 'done',
+		message: null,
+		durationMs: 4_265,
+		walkCached: false,
 		reclaimableBytes: 1_176_000_000,
 		scannedFiles: 3_412,
 		scannedBytes: 1_402_000_000_000,
@@ -718,7 +726,27 @@ export function mockTrash(): TrashFrame {
 		looseFiles: 1,
 		looseBytes: 41_000_000,
 		totalFiles: 14,
-		totalBytes: 3_241_000_000
+		totalBytes: 3_241_000_000,
+		// Two mvoes this engine remembers, so the Undo list is exercised by the
+		// fixture instead of only by a real drive.
+		moves: [
+			{
+				key: 'r1',
+				relative: 'Frieren/S01/[SubsPlease] Frieren - 01 (1080p) [F1A2B3C4] (1).mkv',
+				name: '[SubsPlease] Frieren - 01 (1080p) [F1A2B3C4] (1).mkv',
+				size: 412_000_000,
+				day: '2026-11-08',
+				at: 1_791_420_000
+			},
+			{
+				key: 'r2',
+				relative: 'Frieren/S01/[Erai-raws] Frieren - 07 [720p][Multiple Subtitle].mkv',
+				name: '[Erai-raws] Frieren - 07 [720p][Multiple Subtitle].mkv',
+				size: 241_000_000,
+				day: '2026-11-08',
+				at: 1_791_420_500
+			}
+		]
 	};
 }
 
@@ -842,6 +870,10 @@ class MockEngine implements EnginePort {
      */
     private emptiedDays = new Set<string>();
     private looseEmptied = false;
+    /** Move keys this fixture has put back, so they leave the Undo list. */
+    private restoredMoves = new Set<string>();
+    /** Move keys whose files were emptied, so they cannot be undone either. */
+    private clearedMoves = new Set<string>();
 
 	constructor(private readonly scenario: MockScenario) {}
 
@@ -966,12 +998,21 @@ class MockEngine implements EnginePort {
 			case 'dupes.scan': {
 				const dupes = mockDupes();
 				this.emit(dupes);
+				// The engine answers at once and reports in a frame; the fixture
+				// says the same so the screen's wait is exercised here too.
 				return {
 					scanId: dupes.scanId,
-					groups: dupes.groups.length,
-					keys: dupes.groups.reduce((total, group) => total + group.members.length, 0),
-					reclaimableBytes: dupes.reclaimableBytes,
+					started: true,
+					groups: 0,
+					keys: 0,
+					reclaimableBytes: 0,
 					trashDir: `${DEST_ROOT}/.portage/trash/2026-11-08`
+				};
+			}
+			case 'dupes.cancel': {
+				return {
+					cancelled: true,
+					effect: 'stopping the scan; the fixture has no child to kill'
 				};
 			}
 			case 'purge.plan': {
@@ -1132,6 +1173,10 @@ class MockEngine implements EnginePort {
 					days,
 					looseFiles,
 					looseBytes,
+					// A restored file is no longer in the trash, so it leaves the list.
+					moves: (base.moves ?? []).filter(
+						(move) => !this.restoredMoves.has(move.key) && !this.clearedMoves.has(move.key)
+					),
 					totalFiles: days.reduce((total, day) => total + day.files, looseFiles),
 					totalBytes: days.reduce((total, day) => total + day.bytes, looseBytes)
 				};
@@ -1145,6 +1190,20 @@ class MockEngine implements EnginePort {
 					totalBytes: trash.totalBytes,
 					freeBytes: 439_867_125_760
 				};
+			}
+			case 'trash.restore': {
+				const keys = Array.isArray(args?.keys) ? (args.keys as string[]) : [];
+				const moves = mockTrash().moves ?? [];
+				let restored = 0;
+				let bytesRestored = 0;
+				for (const key of keys) {
+					const move = moves.find((entry) => entry.key === key);
+					if (!move || this.restoredMoves.has(key)) continue;
+					this.restoredMoves.add(key);
+					restored += 1;
+					bytesRestored += move.size;
+				}
+				return { restored, refused: [], bytesRestored };
 			}
 			case 'trash.empty': {
 				const trash = mockTrash();
@@ -1173,7 +1232,13 @@ class MockEngine implements EnginePort {
 					);
 					return { needsConfirm: true, actionId: trashId, count, bytes, trashDir: trash.root };
 				}
-				for (const day of chosen) this.emptiedDays.add(day.date);
+				for (const day of chosen) {
+					this.emptiedDays.add(day.date);
+					// Deleted files cannot be put back.
+					for (const move of trash.moves ?? []) {
+						if (move.day === day.date) this.clearedMoves.add(move.key);
+					}
+				}
 				if (takeLoose) this.looseEmptied = true;
 				return {
 					removedDays: chosen.length,

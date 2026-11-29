@@ -40,8 +40,8 @@ export interface DupeMember {
 
 export interface DupeGroup {
   id: number;
-  /** 1 = byte-identical, 2 = same episode, different release. */
-  tier: 1 | 2;
+  /** 1 = byte-identical, 2 = same episode, 3 = same or similar name. */
+  tier: 1 | 2 | 3;
   /** Why this group is suspected. Always shown; never left for the user to infer. */
   reason: string;
   /** `S01E07 "Frieren"` for tier 2, null for tier 1. */
@@ -51,10 +51,32 @@ export interface DupeGroup {
   reclaimableBytes: number;
 }
 
+/**
+ * What a scan compares. `identical` reads every byte; the other two read no file
+ * content at all, and are the default because a whole drive is hours of hashing.
+ */
+export type ScanMode = "identical" | NameMode;
+
+/** The two name-only modes: with and without the same-size requirement. */
+export type NameMode = "name" | "name-and-size";
+
+/** How close two names must be. Applies to `name` and `name-and-size`. */
+export type MatchLevel = "exact" | "high" | "medium" | "loose";
+
+/** Default for a scan asked for with no mode: strong signal, no file reads. */
+export const DEFAULT_MODE: ScanMode = "name-and-size";
+export const DEFAULT_LEVEL: MatchLevel = "high";
+
 export interface DupeReport {
   groups: DupeGroup[];
   tier1Count: number;
   tier2Count: number;
+  tier3Count?: number;
+  /** What was compared, echoed so a report explains itself without context. */
+  mode?: ScanMode;
+  level?: MatchLevel;
+  /** Files whose names were actually compared (name modes only). */
+  comparedNames?: number;
   /** Bytes reclaimable if every group is resolved as suggested. */
   reclaimableBytes: number;
   scannedFiles: number;

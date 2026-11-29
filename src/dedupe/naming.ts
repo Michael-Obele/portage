@@ -157,8 +157,12 @@ const RESOLUTION_RANK: Record<string, number> = {
  * Deliberately conservative: dropping a word that IS the title merges two shows,
  * while keeping one that is not merely misses a duplicate. So this holds release
  * vocabulary only — no `us`/`uk` (they disambiguate a show), no numbers.
+ *
+ * Exported because the name-only matcher must strip the same words: a second
+ * copy of this list would drift, and two spellings of one rule is how a
+ * duplicate gets missed.
  */
-const NOISE = new Set([
+export const RELEASE_NOISE = new Set([
   "1080p", "720p", "2160p", "480p", "360p", "4k", "8k", "uhd", "fhd", "hd", "sd",
   "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "10bit", "8bit", "hi10p",
   "aac", "aac2", "flac", "ddp", "dd", "dts", "atmos", "truehd", "opus", "mp3",
@@ -393,7 +397,7 @@ function variantFrom(text: string): Variant {
  */
 function isTechnicalToken(word: string): boolean {
   const lower = word.toLowerCase();
-  if (NOISE.has(lower)) return true;
+  if (RELEASE_NOISE.has(lower)) return true;
   if (/^(?:x|h)\.?26[45](?:[.\-].*)?$/.test(lower)) return true;
   if (/^(?:ddp?|aac|dts|ac3|eac3|flac|truehd|atmos|opus|mp3)\d*(?:[.\-]\d+)?$/.test(lower)) {
     return true;

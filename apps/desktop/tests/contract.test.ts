@@ -42,11 +42,13 @@ const ARGS: Record<CommandType, Record<string, unknown> | undefined> = {
 	"pull.resume": undefined,
 	"pull.stop": undefined,
 	"dupes.scan": undefined,
+	"dupes.cancel": undefined,
 	"dupes.apply": { scanId: "dupes-2026-11-08-01", keys: ["k0"] },
 	"purge.plan": undefined,
 	"purge.apply": { planId: "purge-2026-11-08-01", keys: ["p0"] },
 	"trash.status": undefined,
 	"trash.empty": { trashId: "trash-2026-11-08-01", confirm: "trash-2026-11-08-01" },
+	"trash.restore": { keys: ["r1"] },
 	shutdown: undefined,
 };
 

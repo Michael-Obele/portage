@@ -10,6 +10,7 @@
  */
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
 import { ensureDirTracked, moveFile, type ExecPath } from "#lib/util/durable.ts";
+import { statSafe } from "#lib/util/fs.ts";
 import { statDrive } from "#lib/util/probe.ts";
 import { dirname, localDayKey, normPath, resolveInside } from "#lib/util/paths.ts";
 
@@ -20,18 +21,30 @@ import {
 } from "#lib/dedupe/tier1.ts";
 import { RESOLUTION_RANK, isMediaCandidate, resolutionFrom } from "#lib/dedupe/naming.ts";
 import { findSameEpisode } from "#lib/dedupe/tier2.ts";
+import { findSimilarNames } from "#lib/dedupe/similar.ts";
 import { defaultScanIo, resilientScanIo, type ScanIo, type WalkOutcome } from "#lib/dedupe/scan-io.ts";
-import type {
-  ApplyResult,
-  DupeGroup,
-  DupeMember,
-  DupeReport,
+import {
+  DEFAULT_LEVEL,
+  DEFAULT_MODE,
+  type ApplyResult,
+  type DupeGroup,
+  type DupeMember,
+  type DupeReport,
+  type MatchLevel,
+  type ScanMode,
 } from "#lib/dedupe/types.ts";
 
 export interface ScanOptions {
   /** Every root the report should span. `config.roots` plus `dest_root`. */
   roots: string[];
-  /** 1 = byte-identical only, 2 = same episode only, undefined = both. */
+  /**
+   * What to compare. Defaults to `name-and-size`, which reads no file content.
+   * `identical` is the old hashing path and stays available on purpose.
+   */
+  mode?: ScanMode;
+  /** Similarity bar for the name modes. */
+  level?: MatchLevel;
+  /** LEGACY: `tier` predates `mode`. When set, it selects the hashing path. */
   tier?: 1 | 2;
   /** Default true. `--no-auto` turns it off, but it never deletes anything. */
   suggest?: boolean;
@@ -42,6 +55,17 @@ export interface ScanOptions {
    * either path without a binary on disk.
    */
   io?: ScanIo;
+  /**
+   * A walk to reuse instead of reading the drive again.
+   *
+   * The walk is the only step that touches the disk; everything after it is
+   * text. Reusing it is what makes a mode change or a similarity slide instant.
+   * The caller is responsible for not passing a walk the drive has outgrown. */
+  walk?: WalkOutcome;
+  /** Called with the walk actually used, so a caller can cache it. */
+  onWalk?: (outcome: WalkOutcome) => void;
+  /** Stop early. Reaches the scanner as a SIGKILL, between files in the fallback. */
+  signal?: AbortSignal;
 }
 
 /** Never crossed, never considered. §6 rule 4. */
@@ -83,9 +107,30 @@ function isProtected(relative: string): boolean {
 async function collect(
   roots: string[],
   io: ScanIo,
+  signal?: AbortSignal,
 ): Promise<WalkOutcome> {
-  const outcome = await io.walk(roots);
+  const outcome = await io.walk(roots, signal === undefined ? {} : { signal });
 
+  const candidates: Candidate[] = [];
+  let bytes = 0;
+  for (const candidate of outcome.candidates) {
+    if (candidate.size === 0) continue;
+    if (isProtected(candidate.relative)) continue;
+    if (candidate.relative.split("/").some((s) => ALWAYS_EXCLUDED_DIRS.includes(s))) continue;
+    candidates.push(candidate);
+    bytes += candidate.size;
+  }
+  return { ...outcome, candidates, bytes };
+}
+
+/**
+ * Apply the keep/exclude rules to a walk that already ran.
+ *
+ * Separate from `collect` so a CACHED walk is filtered exactly like a fresh one:
+ * a candidate set that depends on where the walk came from is a bug you cannot
+ * see.
+ */
+function filterOutcome(outcome: WalkOutcome): WalkOutcome {
   const candidates: Candidate[] = [];
   let bytes = 0;
   for (const candidate of outcome.candidates) {
@@ -100,7 +145,7 @@ async function collect(
 
 function toGroup(
   members: DupeMember[],
-  tier: 1 | 2,
+  tier: 1 | 2 | 3,
   label: string | null,
   reason: string,
   id: number,
@@ -239,7 +284,8 @@ function electKeeper(members: DupeMember[], suggest: boolean): void {
 export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
   const resilient = resilientScanIo(opts.io ?? defaultScanIo(), opts.onProgress);
   const io = resilient.io;
-  const walked = await collect(opts.roots, io);
+  const walked = opts.walk !== undefined ? filterOutcome(opts.walk) : await collect(opts.roots, io, opts.signal);
+  opts.onWalk?.(walked);
   const { candidates, bytes } = walked;
   const suggest = opts.suggest !== false;
 
@@ -250,10 +296,15 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
   const groups: DupeGroup[] = [];
   let nextId = 1;
   let unreadableFiles = 0;
+  let comparedNames = 0;
 
-  if (opts.tier !== 2) {
-    opts.onProgress?.("tier 1: looking for byte-identical files");
-    const identical = await findByteIdentical(candidates, opts.onProgress, io);
+  const mode: ScanMode = opts.mode ?? (opts.tier !== undefined ? "identical" : DEFAULT_MODE);
+  const level: MatchLevel = opts.level ?? DEFAULT_LEVEL;
+
+  if (mode === "identical") {
+    if (opts.tier !== 2) {
+      opts.onProgress?.("tier 1: looking for byte-identical files");
+      const identical = await findByteIdentical(candidates, opts.onProgress, io, opts.signal);
     unreadableFiles += identical.unreadable;
     for (const members of identical.groups) {
       if (!suggest) members.forEach((m) => (m.keep = false));
@@ -277,10 +328,10 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
         ),
       );
     }
-  }
+    }
 
-  if (opts.tier !== 1) {
-    opts.onProgress?.("tier 2: looking for the same episode in two releases");
+    if (opts.tier !== 1) {
+      opts.onProgress?.("tier 2: looking for the same episode in two releases");
     const seen = new Set(groups.flatMap((g) => g.members.map((m) => m.path)));
     const sameEpisode = await findSameEpisode(candidates, seen, opts.onProgress, suggest);
     // Only MEDIA files that could not be read as an episode land here. A parsed
@@ -314,6 +365,32 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
         ),
       );
     }
+    }
+  } else {
+    // Name modes read no file content: the walk already gave every name and
+    // size, and this stage only compares text.
+    opts.onProgress?.(
+      mode === "name-and-size" ? "comparing names and sizes" : "comparing names",
+    );
+    const similar = findSimilarNames(candidates, {
+      mode,
+      level,
+      ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    comparedNames = similar.compared;
+    for (const found of similar.groups) {
+      for (const member of found.members) {
+        if (truncatedPaths.has(member.path)) {
+          member.suspicious = "truncated";
+          truncated.push(member.relative);
+        }
+      }
+      // Same keeper rule as every other group: largest viable, never a flagged
+      // fragment, and never at all when the caller asked for no suggestion.
+      electKeeper(found.members, suggest);
+      groups.push(toGroup(found.members, 3, null, found.reason, nextId++));
+    }
   }
 
   // Every fragment found anywhere. A file that IS in a group is not a caveat,
@@ -328,6 +405,10 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
     groups,
     tier1Count: groups.filter((g) => g.tier === 1).length,
     tier2Count: groups.filter((g) => g.tier === 2).length,
+    tier3Count: groups.filter((g) => g.tier === 3).length,
+    mode,
+    level,
+    comparedNames,
     reclaimableBytes: groups.reduce((n, g) => n + g.reclaimableBytes, 0),
     scannedFiles: candidates.length,
     scannedBytes: bytes,
@@ -441,6 +522,17 @@ export async function applySelection(
       result.refused.push({
         path: raw,
         reason: "destination escapes the trash directory",
+      });
+      continue;
+    }
+    // The trash is not a place to lose things. A re-created file moved again on
+    // the same day lands on the same path, and a bare rename REPLACES it — the
+    // first copy's bytes would be gone with no record that they ever existed.
+    if ((await statSafe(to)) !== null) {
+      result.refused.push({
+        path: raw,
+        reason:
+          "a file already exists in the trash at that path; nothing was overwritten",
       });
       continue;
     }

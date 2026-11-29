@@ -155,7 +155,29 @@ export const ArgsSchemas = {
 
   "dupes.scan": v.strictObject({
     tier: v.optional(v.union([v.literal(1), v.literal(2)])),
+    /**
+     * What to compare. `name-and-size` (the default) reads no file content, so
+     * a whole drive finishes in seconds instead of hours of hashing.
+     */
+    mode: v.optional(v.picklist(["identical", "name", "name-and-size"])),
+    /** How close two names must be for the name modes. */
+    similarity: v.optional(v.picklist(["exact", "high", "medium", "loose"])),
     roots: v.optional(v.array(v.string())),
+    /**
+     * Re-read the drive. `false` reuses the walk this engine already did, which
+     * is what makes changing the mode or the similarity bar instant.
+     */
+    refresh: v.optional(v.boolean(), true),
+  }),
+  /**
+   * Stop a running scan.
+   *
+   * A scan is backgrounded precisely so this line can be read at all: while a
+   * command is being awaited the loop reads nothing else, which is why an
+   * in-flight whole-drive scan used to look like a dead app.
+   */
+  "dupes.cancel": v.strictObject({
+    scanId: v.optional(v.string()),
   }),
   "dupes.apply": v.strictObject({
     scanId: v.pipe(v.string(), v.minLength(1, "dupes.apply needs a scanId")),
@@ -196,6 +218,21 @@ export const ArgsSchemas = {
     /** Include files sitting directly in the trash root, outside any day. */
     loose: v.optional(v.boolean(), false),
     confirm: v.optional(v.string()),
+  }),
+
+  /**
+   * Put a moved file back where it came from. THE undo.
+   *
+   * Keys only, from the engine's own move list: a renderer that types a path
+   * cannot make the engine write to it. No typed-word gate — this call is the
+   * inverse of a delete — but it never overwrites: a file that reappeared at the
+   * original path is refused, not replaced.
+   */
+  "trash.restore": v.strictObject({
+    keys: v.pipe(
+      v.array(v.string()),
+      v.minLength(1, "trash.restore needs at least one key"),
+    ),
   }),
 
   shutdown: EmptyArgs,
@@ -331,7 +368,7 @@ export type WireDupeMember = v.InferOutput<typeof WireDupeMemberSchema>;
 
 export const WireDupeGroupSchema = v.strictObject({
   id: v.number(),
-  tier: v.union([v.literal(1), v.literal(2)]),
+  tier: v.union([v.literal(1), v.literal(2), v.literal(3)]),
   reason: v.string(),
   label: v.nullable(v.string()),
   members: v.array(WireDupeMemberSchema),
@@ -364,6 +401,31 @@ export const DupesFrameSchema = v.strictObject({
   groups: v.array(WireDupeGroupSchema),
   tier1Count: v.number(),
   tier2Count: v.number(),
+  /** Name groups: same or similar name, no bytes compared. */
+  tier3Count: v.optional(v.number(), 0),
+  /** What the scan compared, so the screen can say it without guessing. */
+  mode: v.optional(
+    v.picklist(["identical", "name", "name-and-size"]),
+    "identical",
+  ),
+  level: v.optional(
+    v.picklist(["exact", "high", "medium", "loose"]),
+    "high",
+  ),
+  /** Distinct names the fuzzy stage looked at. Zero for a hashing scan. */
+  comparedNames: v.optional(v.number(), 0),
+  /**
+   * How the scan ended. `done` carries a report; `cancelled` and `failed` do
+   * not, and a screen must not paint them over an existing report.
+   */
+  phase: v.optional(
+    v.picklist(["done", "cancelled", "failed"]),
+    "done",
+  ),
+  message: v.optional(v.nullable(v.string()), null),
+  durationMs: v.optional(v.number(), 0),
+  /** True when the walk was reused, so the report can say it is cached. */
+  walkCached: v.optional(v.boolean(), false),
   reclaimableBytes: v.number(),
   scannedFiles: v.number(),
   scannedBytes: v.number(),
@@ -486,6 +548,25 @@ export const TrashFrameSchema = v.strictObject({
   looseBytes: v.number(),
   totalFiles: v.number(),
   totalBytes: v.number(),
+  /**
+   * What this engine moved here, newest first, so it can be put back.
+   *
+   * Optional: a hand-built fixture (and an engine with nothing moved yet) sends
+   * none. A key names no path; `relative` is the display text.
+   */
+  moves: v.optional(
+    v.array(
+      v.strictObject({
+        key: v.string(),
+        relative: v.string(),
+        name: v.string(),
+        size: v.number(),
+        day: v.string(),
+        at: v.number(),
+      }),
+    ),
+    [],
+  ),
 });
 export type TrashFramePayload = Omit<
   v.InferOutput<typeof TrashFrameSchema>,

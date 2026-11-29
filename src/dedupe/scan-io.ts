@@ -49,9 +49,13 @@ export interface ScanIo {
   /**
    * Digest the given candidates. `sample` REJECTS only — it can never confirm a
    * duplicate, and a caller that treats it as proof will delete a good copy.
-   * `full` is the confirmation.
+   * `full` is the confirmation. `signal` stops the read between files.
    */
-  digests(candidates: readonly Candidate[], mode: "sample" | "full"): Promise<Map<string, string | null>>;
+  digests(
+    candidates: readonly Candidate[],
+    mode: "sample" | "full",
+    signal?: AbortSignal
+  ): Promise<Map<string, string | null>>;
 }
 
 /**
@@ -167,7 +171,7 @@ export function scannerIo(): ScanIo {
         scannerError: null
       };
     },
-    async digests(candidates, mode): Promise<Map<string, string | null>> {
+    async digests(candidates, mode, signal): Promise<Map<string, string | null>> {
       const path = requireBinary();
       const out = new Map<string, string | null>();
       // One child per root: the walker names files relative to their root, and
@@ -180,11 +184,13 @@ export function scannerIo(): ScanIo {
       }
       for (const [root, group] of byRoot) {
         if (group.length === 0) continue;
+        if (signal?.aborted) throw new Error("the scan was cancelled");
         const body = await scannerDigest(
           path,
           root,
           group.map((candidate) => candidate.relative),
-          mode
+          mode,
+          signal
         );
         const digests = new Map(body.digests.map((entry) => [entry.relative, entry.digest]));
         for (const candidate of group) {
@@ -263,12 +269,17 @@ export function globIo(): ScanIo {
         scannerError: null
       };
     },
-    async digests(candidates, mode): Promise<Map<string, string | null>> {
+    async digests(candidates, mode, signal): Promise<Map<string, string | null>> {
       const hash =
         mode === "sample"
           ? (candidate: Candidate) => sampleHash(candidate.path)
           : (candidate: Candidate) => sha256File(candidate.path);
-      const results = await mapLimit(candidates, FALLBACK_CONCURRENCY, hash);
+      const results = await mapLimit(candidates, FALLBACK_CONCURRENCY, async (candidate) => {
+        // The built-in hasher cannot stop mid-file; it stops between files, and
+        // says so in the cancel answer rather than pretending otherwise.
+        if (signal?.aborted) throw new Error("the scan was cancelled");
+        return hash(candidate);
+      });
       const out = new Map<string, string | null>();
       candidates.forEach((candidate, index) => out.set(candidate.path, results[index] ?? null));
       return out;
@@ -321,18 +332,22 @@ export function resilientScanIo(
         try {
           return await primary.walk(roots, options);
         } catch (err) {
+          // A CANCEL is not a failure: falling back would start the slow walker
+          // over the same tree after the person asked for it to stop.
+          if (options?.signal?.aborted) throw err;
           note(err);
           // The fallback's own outcome says `via: "glob"`, which is the truth:
           // this walk was not the fast one.
           return fallback.walk(roots, options);
         }
       },
-      async digests(candidates, mode) {
+      async digests(candidates, mode, signal) {
         try {
-          return await primary.digests(candidates, mode);
+          return await primary.digests(candidates, mode, signal);
         } catch (err) {
+          if (signal?.aborted) throw err;
           note(err);
-          return fallback.digests(candidates, mode);
+          return fallback.digests(candidates, mode, signal);
         }
       }
     },
