@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.23](https://github.com/Michael-Obele/portage/compare/v0.1.22...v0.1.23) (2026-11-29)
+
+
+### Features
+
+* **dedupe:** name-based scans, real cancel, and trash restore ([1f93c00](https://github.com/Michael-Obele/portage/commit/1f93c008e57572e47d1f59a65829f1d091fcb25e))
+* **desktop:** choose folders, page the report, and undo a move ([80e2559](https://github.com/Michael-Obele/portage/commit/80e2559a9bf883cefc2e110ff3bdf65319811d77))
+
+
+### Documentation
+
+* record the name scan, undo, and the dest_root gap ([a00c83f](https://github.com/Michael-Obele/portage/commit/a00c83fa8c9c44285000f63087a5878edac9a1fc))
+
 ## [0.1.22](https://github.com/Michael-Obele/portage/compare/v0.1.21...v0.1.22) (2026-11-29)
 
 
