@@ -33,14 +33,14 @@ out). `dist/portage-scan` is a Rust helper the engine spawns.
 ## Commands
 
 ```bash
-bun run test           # engine + dedupe + serve (449)
+bun run test           # engine + dedupe + serve (683)
 bun run typecheck      # tsc, includes scripts/
 bun run build          # dist/portage
 bun run build:scanner  # cargo build --release + stage dist/portage-scan
-cd crates/portage-scan && cargo test          # 28
+cd crates/portage-scan && cargo test          # 31
 cd apps/desktop && bun run check              # svelte-check, must be 0/0
-cd apps/desktop && bun run test               # 212
-cd apps/desktop && bun run build && bun run ui:sweep   # 7-step headless journey
+cd apps/desktop && bun run test               # 217
+cd apps/desktop && bun run build && bun run ui:sweep   # 9-step headless journey
 ```
 
 `ui:sweep` drives the built SPA in headless Chrome over CDP. It proves the
@@ -52,9 +52,11 @@ cd apps/desktop && bun run build && bun run ui:sweep   # 7-step headless journey
   or `stat`/`lstat`. This made `isDirectory()` false for every directory.
 - **`toISOString().slice(0,10)` is the UTC day.** Trash folders use `localDayKey`
   — and the desktop has its own copy; `test/units.test.ts` asserts they agree.
-- **The engine's command loop is sequential.** While a command runs, no later
-  line is read, so a command cannot be cancelled mid-flight. "Stop scan" therefore
-  restarts the engine. A real cancel needs `dupes.scan` to become start-like.
+- **The engine's command loop is sequential.** While a command is awaited, no
+  later line is read, so an awaited handler cannot be cancelled mid-flight.
+  `dupes.scan` is the exception: it is start-like (answers at once, work runs in
+  `src/serve/scan.ts`), which is what makes `dupes.cancel` readable at all. A new
+  command that needs a cancel must copy that shape, not add a timeout.
 - **`externalBin` entries are all required at build time.** `tauri-build` copies
   each one and fails if missing; CI must `touch` a placeholder for `portage` **and**
   `portage-scan`.
@@ -65,9 +67,11 @@ cd apps/desktop && bun run build && bun run ui:sweep   # 7-step headless journey
 - **ntfs-3g charges by path component.** One folder holds a 462-segment chain. A
   full-path walk took **175 s**; a `chdir` walk of the same tree took **4.1 s**.
   JavaScript has no `openat`, which is why the walker is Rust.
-- **A whole-drive scan is expensive.** Tier 1 hashes every same-size candidate:
-  33,314 files / 1.3 TB produced 803 groups / 111 GB reclaimable, and on a cold USB
-  mount it runs for hours. Default UI scope is the configured folders.
+- **Hashing a whole drive is expensive.** The `identical` mode hashes every
+  same-size candidate: 33,314 files / 1.3 TB produced 803 groups / 111 GB, hours on
+  a cold USB mount. That is why the DEFAULT is `name-and-size`, which reads no file
+  content (measured: 35,057 files, 5,262 groups, 6.6 s). Never make hashing the
+  default again.
 - **`PR_SET_PDEATHSIG`** in `crates/portage-scan` is what stops an orphaned walker
   surviving an engine restart. Do not remove it; it was verified by SIGKILLing the
   engine mid-scan.
@@ -160,7 +164,17 @@ structural (a trap, a scope change, a release outcome), write it back.
 
 ## Known gaps
 
-- A running scan cannot be cancelled; stopping it restarts the engine.
+- **A duplicate found outside `dest_root` cannot be moved.** `applySelection`
+  refuses any source outside `dest_root` (§6 rule 6), so a whole-drive scan of the
+  mount lists groups it can never act on. Widening the gate to the mount is a
+  security-posture decision, not a bug fix.
+- **Undo is in memory, for one engine run.** `trash.restore` puts a moved file
+  back from the engine's own move list (`src/serve/moves.ts`, capped at 200).
+  Restart the engine and the list is gone, though the files are still in
+  `.portage/trash/<day>/` for a manual move back. `trash.empty` forgets only the
+  moves whose bytes it really deleted.
+- **A huge report must be paged.** 5,262 groups / 15,848 rows froze WebKitGTK; the
+  Duplicates screen renders 50 groups at a time and 40 rows per group.
 - The scan's walk phase reports no progress beyond "walking <root>".
 - Purge needs a phone; only its refusals are covered by tests.
 - `crates/portage-scan` is versioned separately (0.1.15) from the app.
