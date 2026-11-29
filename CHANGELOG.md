@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.1.22](https://github.com/Michael-Obele/portage/compare/v0.1.21...v0.1.22) (2026-11-29)
+
+
+### Features
+
+* **send:** add host room check for temporary files ([f71fbb2](https://github.com/Michael-Obele/portage/commit/f71fbb2911f0d8ec2e29aa6ff93bc1a8b7a9a26c))
+* **send:** add host temporary path that stays off the archive ([efe0c35](https://github.com/Michael-Obele/portage/commit/efe0c353f0e945394d6700bfad6900f262bcfdf9))
+* **send:** add shellStreamIn for the stream relay target ([d891e03](https://github.com/Michael-Obele/portage/commit/d891e03f2941d121691611bf2ddbc98a869ccf80))
+* **send:** add stall watchdog and relay choice ([ef75710](https://github.com/Michael-Obele/portage/commit/ef7571088da65617b64fb07e884c61c1780ac860))
+* **send:** add stream relay behind the S1 gate ([bcdffec](https://github.com/Michael-Obele/portage/commit/bcdffecce2a3f03eb02b8f6b3b8dea433c212da6))
+* **send:** add temporary file relay and stall watchdog ([4aea070](https://github.com/Michael-Obele/portage/commit/4aea0704cbcd3fa0a75630ef9a85b95e9340f260))
+* **send:** add the planner over archive and phone listings ([a1da448](https://github.com/Michael-Obele/portage/commit/a1da44814f972d7ef5095c2a1f7d6a822bdad6c9))
+
+
+### Documentation
+
+* **spec:** tick the planner checkpoint ([272714e](https://github.com/Michael-Obele/portage/commit/272714e309b6e618182e68fcdb019d1927379cac))
+* **spec:** tick the relay checkpoint ([8699aad](https://github.com/Michael-Obele/portage/commit/8699aadac0b84ab19cf929e08b6f7081309fda93))
+* **spec:** tick the stream relay checkpoint ([3d38521](https://github.com/Michael-Obele/portage/commit/3d385212978a4223d439afe3a16d08c42eaa2277))
+
+
+### Tests
+
+* **send:** add red gate test for the stream relay ([3e3aeb5](https://github.com/Michael-Obele/portage/commit/3e3aeb5f7a915d28c061f81fa16bc273876628e7))
+* **send:** add red tests for planner examples ([cdc5708](https://github.com/Michael-Obele/portage/commit/cdc570859ab192a052b69d5b41872db0e04d5c8f))
+* **send:** add red tests for relays, host room, and temp files ([d5ad318](https://github.com/Michael-Obele/portage/commit/d5ad318d360540944cef4790d4dc810b132c98cc))
+
 ## [0.1.21](https://github.com/Michael-Obele/portage/compare/v0.1.20...v0.1.21) (2026-11-27)
 
 
