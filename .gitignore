@@ -17,3 +17,4 @@
 # Editors / OS
 .DS_Store
 *.swp
+.kiro
