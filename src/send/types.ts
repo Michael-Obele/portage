@@ -20,10 +20,15 @@ export type PlanVerdict =
   | "replace"
   | "skip-already-there"
   | "skip-different-file"
+  | "skip-zero-bytes"
   | "refuse"
   | "could-not-read-source"
   | "could-not-read-target"
   | "missing-since-plan";
+
+export type SendPlanResult =
+  | { ok: true; plan: SendPlan }
+  | { ok: false; reason: string };
 
 export interface PlanFile {
   rowId: number;

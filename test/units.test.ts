@@ -7,7 +7,13 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { chmodSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import {
   lstat,
   mkdir,
@@ -2354,6 +2360,160 @@ describe("send exec-out stream", () => {
   });
 });
 
+describe("send stream relay gate", () => {
+  test("the stream relay is built only when the newest S1 record passes", async () => {
+    const dir = `${import.meta.dir}/../bench/results`;
+    const names = (await readdir(dir))
+      .filter((n) => n.endsWith("-send-s1-binary-stream.json"))
+      .sort();
+    expect(names.length).toBeGreaterThan(0);
+    const record = JSON.parse(readFileSync(`${dir}/${names.at(-1)}`, "utf8"));
+    if (record.verdict?.result !== "pass") {
+      throw new Error("the S1 record does not allow the stream relay");
+    }
+    const relay = await import("../src/send/relay.ts");
+    expect(typeof relay.streamRelay).toBe("function");
+    const { Adb } = await import("../src/device/adb.ts");
+    expect(typeof Adb.prototype.shellStreamIn).toBe("function");
+  });
+
+  test("pumpWithHash hands every chunk to the sink and hashes the same bytes", async () => {
+    const { pumpWithHash, StallWatchdog } = await import("../src/send/relay.ts");
+    const source = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(Uint8Array.from([1, 2, 3]));
+        c.enqueue(Uint8Array.from([4, 5]));
+        c.close();
+      },
+    });
+    const written: number[] = [];
+    const watchdog = new StallWatchdog(30_000, () => {}, () => 0);
+    const out = await pumpWithHash(source, { write: (c) => void written.push(...c) }, watchdog);
+    watchdog.stop();
+    expect(out.bytes).toBe(5);
+    expect(written).toEqual([1, 2, 3, 4, 5]);
+    expect(out.sha256).toBe(
+      new Bun.CryptoHasher("sha256").update(Uint8Array.from([1, 2, 3, 4, 5])).digest("hex"),
+    );
+  });
+
+  describe("streamRelay over a fake phone pair", () => {
+    const payload = Uint8Array.from([0x0d, 0x0a, 0x00, 0xff, 0x41]);
+    const sourceOf = (bytes: Uint8Array, exit = 0) => ({
+      stdout: new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(bytes);
+          c.close();
+        },
+      }),
+      exited: Promise.resolve(exit),
+      kill() {},
+    });
+    /** A target that records what it was sent, and what command ran. */
+    function targetOf(received: number[], commands: string[], exit = 0) {
+      return {
+        commands,
+        adb: {
+          execOutStream: async () => sourceOf(payload),
+          shellStreamIn: async (_serial: string, command: string) => {
+            commands.push(command);
+            return {
+              stdin: {
+                write: (c: Uint8Array) => void received.push(...c),
+                end: () => received.length,
+              },
+              exited: Promise.resolve(exit),
+              kill() {},
+            };
+          },
+        } as unknown as Parameters<typeof import("../src/send/relay.ts").streamRelay>[1],
+      };
+    }
+    const input = {
+      sourceSerial: "SRC",
+      sourcePath: "/sdcard/a.bin",
+      targetSerial: "DST",
+      partialPath: "/sdcard/.portage-partial-a",
+      expectedSize: payload.length,
+      stallMs: 30_000,
+      signal: new AbortController().signal,
+      onBytes: () => {},
+    };
+
+    test("copies every byte when both exits are 0", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      const received: number[] = [];
+      const commands: string[] = [];
+      const { adb } = targetOf(received, commands);
+      const out = await streamRelay(input, adb);
+      expect(out.kind).toBe("copied");
+      expect(out.bytes).toBe(payload.length);
+      expect(received).toEqual([...payload]);
+      expect(out.sourceExit).toBe(0);
+      expect(out.targetExit).toBe(0);
+      expect(out.hostSha256).toBe(
+        new Bun.CryptoHasher("sha256").update(payload).digest("hex"),
+      );
+      expect(commands[0]).toContain("/sdcard/.portage-partial-a");
+    });
+
+    test("a target that exits non-zero is a failure, not a copy", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      const { adb } = targetOf([], [], 1);
+      const out = await streamRelay(input, adb);
+      expect(out.kind).toBe("failed");
+      expect(out.targetExit).toBe(1);
+    });
+
+    test("a silent source is stalled and killed", async () => {
+      const { streamRelay } = await import("../src/send/relay.ts");
+      let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+      let exit!: (code: number) => void;
+      const adb = {
+        execOutStream: async () => ({
+          stdout: new ReadableStream<Uint8Array>({ start: (c) => (ctrl = c) }),
+          exited: new Promise<number>((r) => (exit = r)),
+          kill: () => {
+            ctrl.close();
+            exit(137);
+          },
+        }),
+        shellStreamIn: async () => ({
+          stdin: { write() {}, end: () => 0 },
+          exited: Promise.resolve(0),
+          kill() {},
+        }),
+      } as unknown as Parameters<typeof streamRelay>[1];
+      const out = await streamRelay({ ...input, stallMs: 20 }, adb);
+      expect(out.kind).toBe("stalled");
+    });
+  });
+
+  test("shellStreamIn pipes host bytes into the phone's shell command", async () => {
+    const { Adb } = await import("../src/device/adb.ts");
+    const { realSpawn } = await import("../src/util/spawn.ts");
+    const dir = await mkdtemp(join(tmpdir(), "shell-in-"));
+    try {
+      const fake = join(dir, "adb");
+      await writeFile(
+        fake,
+        `#!/bin/sh\nif [ "$3" = "shell" ] && [ "$4" = "-T" ]; then exec cat > "${join(dir, "out.bin")}"; fi\nexit 9\n`,
+      );
+      await Bun.$`chmod +x ${fake}`.quiet();
+      const adb = new Adb(fake, realSpawn);
+      const payload = Uint8Array.from([0x0d, 0x0a, 0x00, 0xff, 0x41]);
+
+      const proc = await adb.shellStreamIn("S", "cat");
+      await proc.stdin.write(payload);
+      await proc.stdin.end();
+      expect(await proc.exited).toBe(0);
+      expect([...(await Bun.file(join(dir, "out.bin")).bytes())]).toEqual([...payload]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("send archive mount", () => {
   test("Feature: send-to-phone, Property 6: the archive mount decides admission, and an unreadable mount is never healthy", async () => {
     const { judgeArchiveMount } = await import("../src/send/plan.ts");
@@ -2745,5 +2905,455 @@ describe("send request rules", () => {
       single: true,
     });
     expect(single.ok).toBe(true);
+  });
+});
+
+describe("send planner examples", () => {
+  const ARCHIVE = "/mnt/archive";
+  const TARGET = "/sdcard/Movies";
+  const PHONE = { id: "p1", serial: "S1", model: "Pixel", state: "device", serialno: "S1" };
+  type Files = { relative: string; size: number }[];
+
+  function rig(o: {
+    files?: Files;
+    walker?: "scanner" | "glob";
+    targetStat?: { kind: string; size?: number };
+    destStat?: { kind: string };
+    listing?: unknown;
+    free?: { free: number; total: number } | null;
+    hashes?: Record<string, string>;
+    walkError?: Error;
+  }) {
+    const log: string[] = [];
+    const walkOpts: unknown[] = [];
+    const hashed: string[] = [];
+    const files = o.files ?? [{ relative: "a.mp4", size: 5 }];
+    const phone = {
+      statPhonePath: async (_s: string, path: string, t: number) => {
+        log.push(`stat ${path} ${t}`);
+        if (path === TARGET) return o.targetStat ?? { kind: "folder" };
+        if (path === `${TARGET}/Trip`) return o.destStat ?? { kind: "folder" };
+        return { kind: "missing" };
+      },
+      listPhoneStrict: async (_s: string, root: string, _m: string, t: number) => {
+        log.push(`list ${root} ${t}`);
+        return o.listing ?? { kind: "ok", entries: [], truncated: false, total: 0, skipped: [] };
+      },
+      freeBytesAt: async (_s: string, path: string, t: number) => {
+        log.push(`free ${path} ${t}`);
+        return o.free === undefined ? { free: 10_000, total: 20_000 } : o.free;
+      },
+      sha256Phone: async (_s: string, path: string) => {
+        hashed.push(path);
+        return { kind: "ok", sha256: o.hashes?.[path] ?? "h" };
+      },
+    };
+    const scanIo = {
+      via: o.walker ?? "scanner",
+      walk: async (roots: string[], options: unknown) => {
+        log.push(`walk ${roots[0]}`);
+        walkOpts.push(options);
+        if (o.walkError) throw o.walkError;
+        return {
+          candidates: files.map((f) => ({
+            root: roots[0]!,
+            path: `${roots[0]}/${f.relative}`,
+            relative: f.relative,
+            size: f.size,
+            mtime: 1,
+          })),
+          bytes: files.reduce((n, f) => n + f.size, 0),
+          via: o.walker ?? "scanner",
+          elapsedMs: 0,
+          dirs: 0,
+          errors: [],
+          errorCount: 0,
+          deepest: null,
+          depthLimited: 0,
+          scannerError: null,
+        };
+      },
+      digests: async (cands: { path: string; relative: string }[]) =>
+        new Map(cands.map((c) => [c.path, o.hashes?.[`${TARGET}/Trip/${c.relative}`] ?? "h"])),
+    };
+    const spawn = async (cmd: string[], opts?: { timeoutMs?: number }) => {
+      log.push(`${cmd[0]} ${opts?.timeoutMs ?? ""}`);
+      return { code: 0, stdout: `ext4 rw,relatime ${ARCHIVE}\n`, stderr: "", durationMs: 0 };
+    };
+    const deps = {
+      adb: phone,
+      spawn,
+      scanIo,
+      phones: [PHONE],
+      archiveRoot: ARCHIVE,
+      headroomFraction: 0,
+      now: () => 1_000,
+      newId: () => "send-1",
+    };
+    const request = {
+      source: { kind: "drive" as const, folder: "Trip" },
+      target: { deviceId: "p1", folder: TARGET },
+      replace: false,
+      move: false,
+    };
+    return { deps, request, log, walkOpts, hashed };
+  }
+
+  async function plan(o: Parameters<typeof rig>[0]) {
+    const { buildSendPlan } = await import("../src/send/plan.ts");
+    const r = rig(o);
+    const result = await buildSendPlan(r.request, r.deps as never);
+    return { ...r, result };
+  }
+
+  test("the target folder must exist (R7.3)", async () => {
+    const missing = await plan({ targetStat: { kind: "missing" } });
+    expect(missing.result.ok).toBe(false);
+    const file = await plan({ targetStat: { kind: "file", size: 3 } });
+    expect(file.result.ok).toBe(false);
+  });
+
+  test("the plan never reads the journal (R7.4, spy)", async () => {
+    const r = await plan({});
+    expect(r.result.ok).toBe(true);
+    expect(r.log.some((line) => line.includes(".portage"))).toBe(false);
+    expect(r.log.some((line) => line.startsWith(`walk ${ARCHIVE}/Trip`))).toBe(true);
+  });
+
+  test("an unreadable target gives could-not-read-target", async () => {
+    const r = await plan({ listing: { kind: "unreadable", reason: "find exited 1" } });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files.map((f) => f.verdict)).toEqual(["could-not-read-target"]);
+  });
+
+  test("a folder at the target path is refused", async () => {
+    const r = await plan({
+      listing: {
+        kind: "ok",
+        truncated: false,
+        total: 1,
+        skipped: [],
+        entries: [{ path: `${TARGET}/Trip/a.mp4`, kind: "folder", size: 0, mtime: 1 }],
+      },
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files[0]).toMatchObject({
+      verdict: "refuse",
+      reason: "a folder is at this path",
+    });
+  });
+
+  test("a free-space read failure refuses the send", async () => {
+    const r = await plan({ free: null });
+    expect(r.result.ok).toBe(false);
+  });
+
+  test("a zero-byte file is skipped with the reason zero bytes (OI-10)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "empty.txt", size: 0 },
+        { relative: "a.mp4", size: 5 },
+      ],
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    const empty = r.result.plan.files.find((f) => f.relative === "empty.txt");
+    expect(empty).toMatchObject({ verdict: "skip-zero-bytes", reason: "zero bytes" });
+  });
+
+  test("the mount is checked before the listing (R6.1)", async () => {
+    const r = await plan({});
+    const mount = r.log.findIndex((line) => line.startsWith("findmnt"));
+    const list = r.log.findIndex((line) => line.startsWith("list") || line.startsWith("stat"));
+    expect(mount).toBeGreaterThanOrEqual(0);
+    expect(mount).toBeLessThan(list);
+  });
+
+  test("each archive probe has the 3 s deadline (R6.3)", async () => {
+    const r = await plan({});
+    expect(r.log.find((line) => line.startsWith("findmnt"))).toMatch(/ 3000$/);
+    expect(r.log.filter((line) => line.startsWith("stat") || line.startsWith("list") || line.startsWith("free")).every((line) => line.endsWith(" 3000"))).toBe(true);
+    expect(r.walkOpts[0]).toMatchObject({ timeoutMs: 3000 });
+  });
+
+  test("a missing source gives missing-since-plan", async () => {
+    const { judgeSourceFile } = await import("../src/send/plan.ts");
+    expect(judgeSourceFile({ kind: "missing" }, 5).verdict).toBe("missing-since-plan");
+  });
+
+  test("the walker field says scanner or glob (R6.9)", async () => {
+    expect((await plan({})).result).toMatchObject({ ok: true, plan: { source: { walker: "scanner" } } });
+    expect((await plan({ walker: "glob" })).result).toMatchObject({ ok: true, plan: { source: { walker: "glob" } } });
+  });
+
+  test("the four counts add up to the source count (R13.2)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "empty.txt", size: 0 },
+        { relative: "a.mp4", size: 5 },
+        { relative: "b.mp4", size: 9 },
+      ],
+    });
+    expect(r.result.ok).toBe(true);
+    if (!r.result.ok) return;
+    const c = r.result.plan.counts;
+    expect(c.sourceFiles).toBe(3);
+    expect(c.toCopy + c.skipped + c.refused + c.notReadable).toBe(c.sourceFiles);
+  });
+
+  test("a hash is taken only for a same-path, same-size pair (R7.5, R7.7)", async () => {
+    const r = await plan({
+      files: [
+        { relative: "a.mp4", size: 5 },
+        { relative: "b.mp4", size: 9 },
+      ],
+      listing: {
+        kind: "ok",
+        truncated: false,
+        total: 2,
+        skipped: [],
+        entries: [
+          { path: `${TARGET}/Trip/a.mp4`, kind: "file", size: 5, mtime: 1 },
+          { path: `${TARGET}/Trip/b.mp4`, kind: "file", size: 4, mtime: 1 },
+        ],
+      },
+    });
+    expect(r.hashed).toEqual([`${TARGET}/Trip/a.mp4`]);
+    if (!r.result.ok) return;
+    expect(r.result.plan.files.find((f) => f.relative === "b.mp4")?.verdict).toBe("skip-different-file");
+  });
+});
+
+describe("send stall", () => {
+  test("Feature: send-to-phone, Property 22: a silent relay stalls after 30 seconds, and the screen says so after 10", async () => {
+    const { StallWatchdog, silenceSeconds } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const STALL = 30_000;
+    seededCases(22, 100, (rng) => {
+      const gaps = Array.from({ length: rng.int(1, 6) }, () =>
+        rng.pick([rng.int(0, 9_000), rng.int(0, 40_000), 29_999, 30_000]),
+      );
+      const expected = gaps.some((g) => g >= STALL);
+      let t = 0;
+      let stalledAt: number | null = null;
+      const wd = new StallWatchdog(STALL, () => { stalledAt = t; }, () => t);
+      // Walks the clock to the next silence limit, as the timer would, and stops at a stall.
+      const advance = (ms: number) => {
+        let left = ms;
+        while (left > 0 && stalledAt === null) {
+          const step = Math.min(left, STALL - wd.silentForMs());
+          t += step;
+          left -= step;
+          wd.check();
+        }
+      };
+      for (const g of gaps.slice(0, -1)) {
+        advance(g);
+        if (stalledAt === null) wd.touch(1);
+      }
+      advance(gaps[gaps.length - 1] as number);
+      wd.stop();
+      expect(stalledAt !== null).toBe(expected);
+
+      const ms = rng.int(0, 60_000);
+      const label = silenceSeconds(ms);
+      if (ms < 10_000) expect(label).toBeNull();
+      else expect(label).toBe(Math.floor(ms / 1000));
+    });
+  });
+});
+
+describe("send relay choice", () => {
+  test("Feature: send-to-phone, Property 21: the relay is chosen by the spike, and a stream copy counts only when complete", async () => {
+    const { chooseRelay, countsAsCopied } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    seededCases(21, 100, (rng) => {
+      const result = rng.pick(["pass", "fail", "undetermined", undefined]);
+      const record = result === undefined ? {} : { verdict: { result } };
+      expect(chooseRelay(record)).toBe(result === "pass" ? "stream" : "temp-file");
+
+      const size = rng.int(0, 5000);
+      const outcome = {
+        bytes: rng.pick([size, size - 1, size + 1]),
+        sourceExit: rng.pick([0, 1]),
+        targetExit: rng.pick([0, 1]),
+      };
+      expect(countsAsCopied(outcome, size)).toBe(
+        outcome.bytes === size && outcome.sourceExit === 0 && outcome.targetExit === 0,
+      );
+    });
+    expect(chooseRelay(null)).toBe("temp-file");
+  });
+});
+
+describe("send host temporary files", () => {
+  test("Feature: send-to-phone, Property 14: temporary files are never on the archive", async () => {
+    const { hostTempPathFor, settleHostTemp } = await import("../src/send/relay.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const { isAbsolute, relative, resolve } = await import("node:path");
+    const inside = (root: string, p: string) => {
+      const rel = relative(resolve(root), resolve(p));
+      return rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
+    };
+    seededCases(14, 150, (rng) => {
+      const segment = () => rng.pick(["a", "ab", "archive", "mnt"]);
+      const path = (depth: number) => "/" + Array.from({ length: depth }, segment).join("/");
+      const archiveRoot = path(rng.int(1, 3));
+      const stateDir = rng.bool() ? `${archiveRoot}/${segment()}` : path(rng.int(1, 3));
+      const r = hostTempPathFor(stateDir, archiveRoot, `t${rng.int(0, 999)}`);
+      if (inside(archiveRoot, stateDir)) {
+        expect(r.ok).toBe(false);
+      } else {
+        expect(r.ok).toBe(true);
+        if (r.ok) expect(inside(archiveRoot, r.path)).toBe(false);
+      }
+
+      const removed = rng.bool();
+      expect(settleHostTemp("/tmp/x.tmp", removed)).toBe(removed ? null : "/tmp/x.tmp");
+    });
+  });
+});
+
+describe("send host room", () => {
+  test("a failed or unreadable host free-space read refuses the file with the stated reason", async () => {
+    const { checkHostRoom } = await import("../src/send/relay.ts");
+    const unreadable = async () => ({ code: 1, stdout: "" });
+    const r1 = await checkHostRoom({
+      spawn: unreadable,
+      dir: "/tmp/state",
+      inFlightBytes: 0,
+      fileBytes: 10,
+      headroomFraction: 0,
+    });
+    expect(r1.ok).toBe(false);
+    if (!r1.ok) expect(r1.reason).toContain("host free space could not be read");
+  });
+
+  test("the budget counts the sum of concurrent temporary files, and a short host is refused", async () => {
+    const { checkHostRoom } = await import("../src/send/relay.ts");
+    const df = async () => ({ code: 0, stdout: "Size Avail\n1000 100\n" });
+    const fits = await checkHostRoom({
+      spawn: df,
+      dir: "/tmp/state",
+      inFlightBytes: 30,
+      fileBytes: 60,
+      headroomFraction: 0,
+    });
+    expect(fits.ok).toBe(true);
+    const short = await checkHostRoom({
+      spawn: df,
+      dir: "/tmp/state",
+      inFlightBytes: 50,
+      fileBytes: 60,
+      headroomFraction: 0,
+    });
+    expect(short.ok).toBe(false);
+    if (!short.ok) {
+      expect(short.reason).toBe("the host has no room for the temporary file");
+      expect(short.shortfall).toBe(10);
+    }
+  });
+
+  test("an archive path is refused and an outside path is accepted", async () => {
+    const { hostTempPathFor } = await import("../src/send/relay.ts");
+    expect(hostTempPathFor("/mnt/archive/state", "/mnt/archive", "t").ok).toBe(false);
+    expect(hostTempPathFor("/home/u/state", "/mnt/archive", "t").ok).toBe(true);
+  });
+});
+
+describe("send temp file relay", () => {
+  const SRC = "/sdcard/Download/a.bin";
+  const PARTIAL = "/sdcard/Download/.portage-partial-a";
+  const payload = new Uint8Array(4096).fill(0x41);
+
+  /** Adapts FakeAdb to the phone calls the relay makes. */
+  function phoneOver(fake: import("./helpers.ts").FakeAdb) {
+    return {
+      execOutStream(serial: string, path: string, signal?: AbortSignal) {
+        const outcome = fake.call("execOut", serial, path);
+        let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+        let exit!: (code: number) => void;
+        const exited = new Promise<number>((resolve) => (exit = resolve));
+        const stdout = new ReadableStream<Uint8Array>({ start: (c) => (ctrl = c) });
+        const kill = () => {
+          try {
+            ctrl.close();
+          } catch {
+            /* already closed */
+          }
+          exit(137);
+        };
+        signal?.addEventListener("abort", kill, { once: true });
+        if (outcome !== "byte-stall") {
+          ctrl.enqueue(payload);
+          ctrl.close();
+          exit(typeof outcome === "object" ? outcome.exitCode : 0);
+        }
+        return Promise.resolve({ stdout, exited, kill });
+      },
+      push(serial: string, localPath: string, remotePath: string) {
+        const outcome = fake.call("push", serial, remotePath, [localPath]);
+        return Promise.resolve(
+          outcome === "ok"
+            ? { kind: "ok" as const }
+            : { kind: "failed" as const, exitCode: typeof outcome === "object" ? outcome.exitCode : 1, reason: "push failed" },
+        );
+      },
+    };
+  }
+
+  async function relayWith(fake: import("./helpers.ts").FakeAdb, stallMs: number) {
+    const { tempFileRelay } = await import("../src/send/relay.ts");
+    const dir = mkdtempSync(join(tmpdir(), "send-relay-"));
+    const hostTempPath = join(dir, "t.part");
+    const outcome = await tempFileRelay(
+      {
+        sourceSerial: "S",
+        sourcePath: SRC,
+        targetSerial: "T",
+        partialPath: PARTIAL,
+        expectedSize: payload.length,
+        stallMs,
+        signal: new AbortController().signal,
+        onBytes: () => {},
+        hostTempPath,
+      },
+      phoneOver(fake),
+    );
+    return { outcome, hostTempPath, dir };
+  }
+
+  test("a successful relay writes the host file with exec-out cat, pushes it to the partial, and removes the host file", async () => {
+    const { FakeAdb } = await import("./helpers.ts");
+    const fake = new FakeAdb();
+    const { outcome, hostTempPath, dir } = await relayWith(fake, 5_000);
+    try {
+      expect(outcome.kind).toBe("copied");
+      expect(outcome.bytes).toBe(payload.length);
+      expect(outcome.hostSha256).toBe(new Bun.CryptoHasher("sha256").update(payload).digest("hex"));
+      expect(fake.calls.map((c) => c.method)).toEqual(["execOut", "push"]);
+      expect(fake.calls[1]?.path).toBe(PARTIAL);
+      expect(existsSync(hostTempPath)).toBe(false);
+      expect(outcome.hostTempLeftAt).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a silent relay stops both sides and fails the file as stalled", async () => {
+    const { FakeAdb } = await import("./helpers.ts");
+    const fake = new FakeAdb();
+    fake.setOutcome("execOut", "byte-stall");
+    const { outcome, hostTempPath, dir } = await relayWith(fake, 50);
+    try {
+      expect(outcome.kind).toBe("stalled");
+      expect(outcome.reason).toContain("stalled");
+      expect(fake.calls.some((c) => c.method === "push")).toBe(false);
+      expect(existsSync(hostTempPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

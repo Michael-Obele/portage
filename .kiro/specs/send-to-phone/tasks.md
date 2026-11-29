@@ -331,94 +331,94 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Done when: `bun run test` and `bun run typecheck` exit 0.
 
 - [ ] 5. Phase 5: planner over archive and phone listings (R6.3, R6.4, R6.6, R6.9, R7.3, R7.4, R7.8, R7.9, R13.1, R13.2; design §3.2, §2.2; OI-19)
-  - [~] 5.1 Write the planner examples (red)
+  - [x] 5.1 Write the planner examples (red)
     - Requirements: R7.3, R7.4, R7.8, R7.9, R7.13, R7.15, R6.1, R6.3, R6.6, R6.9, R13.1. Design: §3.2, §2.2, U-PLAN-1. OI-19, OI-10.
     - Files: `test/units.test.ts` (describe `send planner examples`).
     - Test with `FakeAdb` and `FakeHost`: the target folder must exist (R7.3). The plan never reads the journal (R7.4, spy). An unreadable target gives `could-not-read-target`. A folder at the target path is refused. A free-space read failure refuses the send. A zero-byte file is skipped (OI-10). The mount is checked before the listing (R6.1). Each archive probe has the 3 s deadline, and each file read has the size rule (R6.3). A missing source gives `missing-since-plan`. The walker field says `scanner` or `glob`. The chooser reports `readdir` with no walker (OI-19).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send planner examples"` fails, because `buildSendPlan` does not exist in `src/send/plan.ts` yet.
-  - [~] 5.2 Build buildSendPlan
+  - [x] 5.2 Build buildSendPlan
     - Requirements: R6.1, R6.3, R7.3, R7.4, R13.1, R13.2. Design: §2.2, §3.2. D12, D18, OI-19.
     - Files: `src/send/plan.ts`.
     - Build: run the device checks (`judgeDevices`), the archive mount check (`judgeArchiveMount`), the archive walk through `scanIo` with the probe deadline (task 1.5), the strict target listing (task 3.9), and the free-space check (`judgeFreeSpace`). Classify each file with the judgement functions, then compute the four counts so they sum to the source count (R13.2). Lists leftover partials (R10.11).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send planner examples"` passes, and `git log -1 --format=%s` prints `feat(send): add the planner over archive and phone listings` after this task's group commit for tasks 5.1 and 5.2.
-  - [~] 5.3 Checkpoint: planner
+  - [x] 5.3 Checkpoint: planner
     - Requirements: R16.11. Design: §3.2.
     - Files: none.
     - Done when: `bun run test` and `bun run typecheck` exit 0.
 
 - [ ] 6. Phase 6: relays, temporary-file relay required (R8.2 to R8.8, R8.14, R11.14, R13.11; design §3.4, §2.5; D3, D18)
-  - [~] 6.1 Write the Property 22 test (red)
+  - [x] 6.1 Write the Property 22 test (red)
     - Requirements: R8.7, R11.14, R13.11. Design: §3.4 (`StallWatchdog`), EH-5. D18. Property 22.
     - Files: `test/units.test.ts` (describe `send stall`).
     - Test: `Feature: send-to-phone, Property 22: a silent relay stalls after 30 seconds, and the screen says so after 10`. The watchdog fails its file as "stalled" exactly when silence reaches 30 s before the next byte or the end. The progress view shows whole seconds of silence once silence reaches 10 s.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 22:"` fails, because `StallWatchdog` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.2 Build StallWatchdog
+  - [x] 6.2 Build StallWatchdog
     - Requirements: R8.7, R13.11. Design: §3.4. D18.
     - Files: `src/send/relay.ts` (new).
     - Build: class `StallWatchdog` with `touch`, `stop`, and `silentForMs`, on an injectable clock.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 22:"` passes.
-  - [~] 6.3 Write the Property 21 test (red)
+  - [x] 6.3 Write the Property 21 test (red)
     - Requirements: R8.1, R8.2, R8.6, R1.6. Design: §2.5. D3. Property 21. The stream clause is added in task 7.1.
     - Files: `test/units.test.ts` (describe `send relay choice`).
     - Test: `Feature: send-to-phone, Property 21: the relay is chosen by the spike, and a stream copy counts only when complete`. `chooseRelay(s1Record)` returns the stream relay only when `verdict.result` is `pass`, and otherwise the temporary-file relay. `countsAsCopied` is true only when the byte count equals the size and both exits are 0.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` fails, because `chooseRelay` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.4 Build chooseRelay and countsAsCopied
+  - [x] 6.4 Build chooseRelay and countsAsCopied
     - Requirements: R8.1, R8.2, R8.6. Design: §2.5. D3.
     - Files: `src/send/relay.ts`.
     - Build: `chooseRelay(s1Record)`, which reads the S1 record from `bench/results/`, and `countsAsCopied(outcome, size)`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` passes.
-  - [~] 6.5 Write the Property 14 test (red)
+  - [x] 6.5 Write the Property 14 test (red)
     - Requirements: R8.5. Design: §3.4, EH-9, EH-10. Property 14.
     - Files: `test/units.test.ts` (describe `send host temporary files`).
     - Test: `Feature: send-to-phone, Property 14: temporary files are never on the archive`. A host temporary path inside the archive root is refused. Each host temporary file is either removed or listed by path in the result.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 14:"` fails, because `hostTempPathFor` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.6 Build hostTempPathFor and settleHostTemp
+  - [x] 6.6 Build hostTempPathFor and settleHostTemp
     - Requirements: R8.5. Design: §3.4, EH-10. D20.
     - Files: `src/send/relay.ts`.
     - Build: `hostTempPathFor(stateDir, archiveRoot)` refuses an archive path. `settleHostTemp(path, removed)` returns the path for the result when removal fails.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 14:"` passes.
-  - [~] 6.7 Write the host room tests (red)
+  - [x] 6.7 Write the host room tests (red)
     - Requirements: R8.3, R8.4. Design: §3.2, U-HOST, EH-12. D20.
     - Files: `test/units.test.ts` (describe `send host room`).
     - Test: a failed or unreadable host free-space read refuses the file with the stated reason. The budget counts the sum of concurrent temporary files. An archive path is refused and an outside path is accepted.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send host room"` fails, because `checkHostRoom` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.8 Build checkHostRoom
+  - [x] 6.8 Build checkHostRoom
     - Requirements: R8.3, R8.4. Design: §3.2, §3.8 (`diskSpaceAsync`). D20.
     - Files: `src/send/relay.ts`.
     - Build: `checkHostRoom` calls `diskSpaceAsync` from `src/util/fs.ts` and then `judgeFreeSpace`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send host room"` passes.
-  - [~] 6.9 Write the temporary-file relay tests (red)
+  - [x] 6.9 Write the temporary-file relay tests (red)
     - Requirements: R8.2, R8.7, R8.8. Design: §3.4 (`tempFileRelay`), U-FAKE-4. EH-5.
     - Files: `test/units.test.ts` (describe `send temp file relay`).
     - Test: with `FakeAdb` and `FakeHost`, a successful relay writes the host file with `exec-out cat`, pushes it to the partial, and removes the host file. A silent relay stops both sides and fails the file with "stalled".
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send temp file relay"` fails, because `tempFileRelay` does not exist in `src/send/relay.ts` yet.
-  - [~] 6.10 Build tempFileRelay
+  - [x] 6.10 Build tempFileRelay
     - Requirements: R8.2, R8.5, R8.7, R8.8. Design: §3.4, §2.5. D3, D18.
     - Files: `src/send/relay.ts`.
     - Build: `tempFileRelay` runs `execOutStream` into a host file under the state directory, pushes it with `push -Z`, removes the host file, and runs the stall watchdog. It reports the relay name for the result (R8.8).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send temp file relay"` passes, and `git log -1 --format=%s` prints `feat(send): add temporary file relay and stall watchdog` after this task's group commit for tasks 6.1 to 6.10.
-  - [~] 6.11 Checkpoint: relays
+  - [x] 6.11 Checkpoint: relays
     - Requirements: R16.11. Design: §3.4.
     - Files: none.
     - Done when: `bun run test` and `bun run typecheck` exit 0.
 
 - [ ] 7. Phase 7: gated stream relay (Gate: S1; R8.1, R8.6, R9.2; D3, D5; design §3.4 `streamRelay`, §3.6 `shellStreamIn`)
-  - [~] 7.1 Write the stream gate test and the stream clause of Property 21 (red). Gate: S1
+  - [x] 7.1 Write the stream gate test and the stream clause of Property 21 (red). Gate: S1
     - Requirements: R8.1, R8.6, R9.2. Design: §2.5, §3.4. Property 21 (stream clause).
     - Files: `test/units.test.ts` (describe `send stream relay gate`).
     - Test: reads the newest `bench/results/*-send-s1-binary-stream.json`, and fails unless its `verdict.result` is `pass`. The stream clause of Property 21: a stream copy counts only when the bytes equal the size and both stream processes exit 0.
     - Done when: with the S1 record at `fail`, `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send stream relay gate"` fails with "the S1 record does not allow the stream relay". With `pass`, it fails because `streamRelay` does not exist yet.
-  - [~] 7.2 Build shellStreamIn. Gate: S1
+  - [x] 7.2 Build shellStreamIn. Gate: S1
     - Requirements: R8.1. Design: §3.6. SD-8, RK-1.
     - Files: `src/device/adb.ts`.
     - Build: `shellStreamIn(serial, command, signal?)` runs `adb shell -T <command>` with a pipe on stdin. It returns a `StreamProcess` whose `stdin` is a `FileSink`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send stream relay gate"` passes its adb-side example.
-  - [~] 7.3 Build pumpWithHash and streamRelay. Gate: S1
+  - [x] 7.3 Build pumpWithHash and streamRelay. Gate: S1
     - Requirements: R8.1, R8.6, R8.7, R9.2. Design: §3.4. D3, D5.
     - Files: `src/send/relay.ts`.
     - Build: `pumpWithHash` hashes each chunk and resets the watchdog. `streamRelay` pipes `execOutStream` on the source into `shellStreamIn` on the target. It counts the file as copied only through `countsAsCopied`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` and `-t "send stream relay gate"` pass, and `git log -1 --format=%s` prints `feat(send): add stream relay behind the S1 gate` after this task's group commit.
-  - [~] 7.4 Checkpoint: relay choice with the gate as it stands
+  - [x] 7.4 Checkpoint: relay choice with the gate as it stands
     - Requirements: R8.1, R8.2. Design: §2.5. D3.
     - Files: none. Required even if the stream tasks are not built.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` exits 0 and `bun run test` exits 0. The relay chosen equals the S1 record's verdict.
