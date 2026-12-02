@@ -1218,6 +1218,14 @@ class MockEngine implements EnginePort {
 					freeBytesAfter: 439_867_125_760 + bytes
 				};
 			}
+			case 'send.plan':
+				return { sendId: 'send-fixture-1', status: 'planning' };
+			case 'send.confirm':
+				return { started: true, sendId: String(args?.sendId ?? '') };
+			case 'send.cancel':
+				return { cancelling: true, effect: 'nothing to cancel in the fixture' };
+			case 'send.folders':
+				return { listing: 'ok', folders: [], truncated: false, total: 0, source: 'readdir' };
 			case 'shutdown':
 				return { stopping: true };
 		}

@@ -262,6 +262,10 @@ describe("the one-answer rule", () => {
         ["trash.status", {}],
         ["trash.empty", { trashId: "nope" }],
         ["trash.restore", { keys: ["nope"] }],
+        ["send.plan", { source: { kind: "drive", folder: "Movies" }, target: { deviceId: "dev-1", folder: "/sdcard/Movies" } }],
+        ["send.confirm", { sendId: "nope", confirm: "nope" }],
+        ["send.cancel", { sendId: "nope" }],
+        ["send.folders", { side: "drive" }],
         ["shutdown", {}],
       ];
       // The command list is exactly the protocol's, so a new command cannot

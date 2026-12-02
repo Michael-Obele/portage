@@ -10,6 +10,7 @@ import type { DeviceInfo } from "#lib/device/adb.ts";
 import type { Volume } from "#lib/device/volumes.ts";
 import type { PlanResult } from "#lib/plan/plan.ts";
 import type { EngineSummary } from "#lib/xfer/engine.ts";
+import type { SendOutcome } from "#lib/send/types.ts";
 
 import {
   PROTOCOL_VERSION,
@@ -24,6 +25,9 @@ import {
   type PurgePlanFramePayload,
   type ReadyFramePayload,
   type ScanFramePayload,
+  type SendPlanFramePayload,
+  type SendResultFramePayload,
+  type SendRunFramePayload,
   type StatePayload,
   type StatusFramePayload,
   type TrashFramePayload,
@@ -75,6 +79,14 @@ export interface Frames {
   needsConfirm(payload: NeedsConfirmFramePayload): void;
   answer(payload: AnswerFramePayload): void;
   bye(): void;
+  sendPlan(payload: SendPlanFramePayload): void;
+  sendRun(payload: SendRunFramePayload): void;
+  sendResult(payload: SendResultFramePayload): void;
+}
+
+/** The frame a settled send writes. Shared with the record's round-trip test. */
+export function outcomeToFrame(outcome: SendOutcome) {
+  return { ...head("sendResult"), outcome };
 }
 
 /** Bind the writers to a sink. One call, one line, no buffering. */
@@ -110,5 +122,9 @@ export function connect(sink: Sink): Frames {
 
     answer: (payload) => write({ ...head("answer"), ...payload }),
     bye: () => write({ ...head("bye") }),
+
+    sendPlan: (payload) => write({ ...head("sendPlan"), ...payload }),
+    sendRun: (payload) => write({ ...head("sendRun"), ...payload }),
+    sendResult: (payload) => write({ ...head("sendResult"), ...payload }),
   };
 }

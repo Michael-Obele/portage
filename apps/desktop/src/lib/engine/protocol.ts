@@ -358,6 +358,19 @@ export interface CommandArgs {
 	/** Put moved files back where they came from. Keys, never paths. */
 	'trash.restore': { keys: string[] };
 
+	/** Plan a send. Answers at once; the plan arrives in a `sendPlan` frame. */
+	'send.plan': {
+		source: { kind: 'drive'; folder: string } | { kind: 'phone'; deviceId: string; folder: string };
+		target: { deviceId: string; folder: string };
+		replace?: boolean | undefined;
+		move?: boolean | undefined;
+	};
+	/** Start a planned send. `confirm` must echo the `sendId`. */
+	'send.confirm': { sendId: string; confirm: string };
+	'send.cancel': { sendId: string };
+	/** List folders for the send chooser. A failed listing is never a short list. */
+	'send.folders': { side: 'drive'; folder?: string | undefined } | { side: 'phone'; deviceId: string; path: string };
+
 	shutdown: Record<string, never>;
 }
 
@@ -403,6 +416,17 @@ export const ANSWER_KEYS = {
 		['removedDays', 'removedFiles', 'bytesFreed', 'refused', 'freeBytesBefore', 'freeBytesAfter']
 	],
 	'trash.restore': [['restored', 'refused', 'bytesRestored']],
+	'send.plan': [['sendId', 'status']],
+	'send.confirm': [
+		['needsConfirm', 'sendId', 'count', 'bytes'],
+		['needsConfirm', 'sendId', 'stale'],
+		['started', 'sendId']
+	],
+	'send.cancel': [['cancelling', 'effect']],
+	'send.folders': [
+		['listing', 'folders', 'truncated', 'total', 'source'],
+		['listing', 'reason']
+	],
 	doctor: [
 		['checks', 'failed', 'exitCode'],
 		['checks', 'exitCode', 'unreadable']
@@ -662,7 +686,7 @@ export interface BrowseFrame extends Head<'browse'> {
 /** Emitted BEFORE anything moves. `confirm` on the follow-up must equal `actionId`. */
 export interface NeedsConfirmFrame extends Head<'needsConfirm'> {
 	actionId: string;
-	action: 'dupes.apply' | 'purge.apply' | 'trash.empty';
+	action: 'dupes.apply' | 'purge.apply' | 'trash.empty' | 'send.start';
 	paths: string[];
 	count: number;
 	bytes: number;
@@ -678,6 +702,103 @@ export interface AnswerFrame extends Head<'answer'> {
 }
 
 export interface ByeFrame extends Head<'bye'> {}
+
+/** Mirrors `SendPlan` in src/send/types.ts. Fields the screens do not read are still listed. */
+export interface SendPlanFile {
+	rowId: number;
+	relative: string;
+	sourcePath: string;
+	targetPath: string;
+	size: number;
+	mtime: number | null;
+	verdict: string;
+	reason: string | null;
+	relay: 'push' | 'stream' | 'temp-file' | null;
+	expectedSha256: string | null;
+	replaces: { oldSize: number; oldSha256: string | null } | null;
+	foldersToCreate: string[];
+}
+
+export interface SendPlan {
+	sendId: string;
+	kind: 'drive-to-phone' | 'phone-to-phone';
+	createdAt: number;
+	expiresAt: number;
+	source: { kind: 'drive' | 'phone'; label: string; folder: string; deviceId: string | null; walker: string };
+	target: {
+		deviceId: string;
+		model: string;
+		folder: string;
+		freeBytes: number | null;
+		totalBytes: number | null;
+		headroomBytes: number | null;
+	};
+	files: SendPlanFile[];
+	counts: { sourceFiles: number; toCopy: number; skipped: number; refused: number; notReadable: number };
+	bytesToWrite: number;
+	bytesSkipped: number;
+	moveIncluded: boolean;
+	replaceIncluded: boolean;
+	confirmWord: 'copy' | 'replace' | 'move';
+	linkSpeed: 'not read';
+	leftoverPartials: string[];
+	folderCreates: string[];
+	warnings: string[];
+}
+
+/** Mirrors `SendRunState`; `current` is the file in flight, or null between files. */
+export interface SendRunState {
+	sendId: string;
+	state: 'running' | 'cancelling';
+	current: {
+		rowId: number;
+		path: string;
+		phase: string;
+		relay: 'push' | 'stream' | 'temp-file';
+		bytesDone: number;
+		bytesTotal: number;
+		stalledSeconds: number | null;
+	} | null;
+	filesDone: number;
+	filesTotal: number;
+	failed: number;
+	skipped: number;
+	refused: number;
+	notReadable: number;
+	cancelled: number;
+	bytesDone: number;
+	bytesTotal: number;
+	instantBps: number | null;
+	averageBps: number | null;
+	timeLeftSeconds: number | null;
+}
+
+export interface SendPlanFrame extends Head<'sendPlan'> {
+	plan: SendPlan;
+}
+
+export interface SendRunFrame extends Head<'sendRun'> {
+	run: SendRunState;
+}
+
+/** Mirrors `SendOutcome`. Carried as a payload; the screens read the counts and files. */
+export interface SendResultFrame extends Head<'sendResult'> {
+	outcome: {
+		sendId: string;
+		state: string;
+		startedAt: number;
+		finishedAt: number;
+		files: unknown[];
+		counts: Record<string, number>;
+		folderCreates: string[];
+		leftoverPartials: string[];
+		hostTempRemaining: string[];
+		freeBefore: number | null;
+		freeAfter: number | null;
+		recordPath: string;
+		refusal: { reason: string; fix: string } | null;
+	};
+}
 
 export type Frame =
 	| ReadyFrame
@@ -698,7 +819,10 @@ export type Frame =
 	| BrowseFrame
 	| NeedsConfirmFrame
 	| AnswerFrame
-	| ByeFrame;
+	| ByeFrame
+	| SendPlanFrame
+	| SendRunFrame
+	| SendResultFrame;
 
 export type FrameType = Frame['type'];
 

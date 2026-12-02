@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 
 import { preconditionError } from "#lib/util/errors.ts";
 
+import type { SendOutcome } from "./types.ts";
+
 /** Pure. XDG state directory, or `~/.local/state` when `XDG_STATE_HOME` is unset. */
 export function sendRecordPath(
   env: Record<string, string | undefined>,
@@ -106,6 +108,10 @@ CREATE TABLE IF NOT EXISTS send_jobs (
   leftover_partials TEXT NOT NULL,
   host_temp_remaining TEXT NOT NULL,
   relays TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS send_outcomes (
+  send_id TEXT PRIMARY KEY,
+  outcome TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS send_files (
   send_id TEXT NOT NULL REFERENCES send_jobs(send_id),
@@ -204,6 +210,22 @@ export class SendRecord {
         $reason: patch.reason ?? null,
         $refusal: patch.refusal ?? null,
       });
+  }
+
+  /** Stored as JSON, so a read gives back the value that was written. */
+  recordOutcome(outcome: SendOutcome): void {
+    this.db
+      .query(
+        "INSERT OR REPLACE INTO send_outcomes (send_id, outcome) VALUES ($send_id, $outcome)",
+      )
+      .run({ $send_id: outcome.sendId, $outcome: JSON.stringify(outcome) });
+  }
+
+  readOutcome(sendId: string): SendOutcome | null {
+    const row = this.db
+      .query("SELECT outcome FROM send_outcomes WHERE send_id = $send_id")
+      .get({ $send_id: sendId }) as { outcome: string } | null;
+    return row ? (JSON.parse(row.outcome) as SendOutcome) : null;
   }
 
   listJobs(limit: number): JobRow[] {

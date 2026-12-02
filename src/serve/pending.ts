@@ -7,8 +7,9 @@
 import type { DupeReport } from "#lib/dedupe/types.ts";
 import type { TrashDay } from "#lib/dedupe/trash.ts";
 import type { PurgePlan } from "#lib/xfer/purge.ts";
+import type { SendPlan } from "#lib/send/types.ts";
 
-export type PendingKind = "dupes" | "purge" | "trash";
+export type PendingKind = "dupes" | "purge" | "trash" | "send";
 
 /** Ten minutes: long enough to read a confirm sheet, short enough to be stale. */
 export const PENDING_TTL_MS = 10 * 60 * 1000;
@@ -40,6 +41,13 @@ export interface PendingEntry {
   trashDays?: TrashDay[];
   /** Files sitting directly in the trash root — outside any day folder. */
   trashLoose?: string[];
+  /** The plan a send confirm starts. Removed when its job starts, so it runs once. */
+  send?: SendPendingRecord;
+}
+
+export interface SendPendingRecord {
+  plan: SendPlan;
+  confirmed: boolean;
 }
 
 /** What `insert` needs — the id, `createdAt` and `expiresAt` are the register's. */

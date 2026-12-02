@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import type { SendOutcome } from "../src/send/types.ts";
 import {
   chmodSync,
   existsSync,
@@ -4527,27 +4528,35 @@ describe("send round trip", () => {
     freeAfter: 58,
     recordPath: "/state/portage/send.db",
     refusal: null,
-  };
+  } satisfies SendOutcome;
 
   // Property 32: frames and the record round-trip.
   test("Property 32: frames and the record round-trip", async () => {
-    const { outcomeToFrame } = await import("../src/serve/frames.ts");
+    // Typed loosely: these writers are built in the next task, and the red test must compile before then.
+    const { outcomeToFrame } = (await import("../src/serve/frames.ts")) as unknown as {
+      outcomeToFrame: (o: unknown) => unknown;
+    };
     const { parseFrame } = await import("../src/serve/protocol.ts");
-    const line = JSON.stringify(outcomeToFrame(outcome as never));
+    const line = JSON.stringify(outcomeToFrame(outcome));
     const parsed = parseFrame(JSON.parse(line) as unknown);
     expect(parsed.ok).toBe(true);
     if (parsed.ok && parsed.frame.type === "sendResult") {
-      expect(parsed.frame.outcome).toEqual(outcome as never);
+      expect(parsed.frame.outcome).toEqual(outcome);
     }
 
     const { SendRecord } = await import("../src/send/record.ts");
+    type Stored = {
+      recordOutcome(o: unknown): void;
+      readOutcome(sendId: string): unknown;
+      close(): void;
+    };
     const dir = await mkdtemp(join(tmpdir(), "send-round-"));
     try {
-      const record = SendRecord.open(join(dir, "send.db"));
-      record.recordOutcome(outcome as never);
+      const record = SendRecord.open(join(dir, "send.db")) as unknown as Stored;
+      record.recordOutcome(outcome);
       record.close();
-      const reopened = SendRecord.open(join(dir, "send.db"));
-      expect(reopened.readOutcome(outcome.sendId)).toEqual(outcome as never);
+      const reopened = SendRecord.open(join(dir, "send.db")) as unknown as Stored;
+      expect(reopened.readOutcome(outcome.sendId)).toEqual(outcome);
       reopened.close();
     } finally {
       await rm(dir, { recursive: true, force: true });

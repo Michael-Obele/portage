@@ -599,58 +599,58 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: none.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send"` exits 0, and `bun run typecheck` exits 0.
 
-- [ ] 9. Phase 9: protocol, frames, desktop mirror, and commands (R15.1 to R15.8; design §3.10 to §3.13, §3.17, §4.4 to §4.6)
-  - [~] 9.1 Write the Property 31 test (red)
+- [x] 9. Phase 9: protocol, frames, desktop mirror, and commands (R15.1 to R15.8; design §3.10 to §3.13, §3.17, §4.4 to §4.6)
+  - [x] 9.1 Write the Property 31 test (red)
     - Requirements: R15.1 to R15.4, R15.2. Design: §3.10, §4.4. EH-14. Property 31.
     - Files: `test/serve-contract.test.ts` (describe `send wire rules`).
     - Test: `Feature: send-to-phone, Property 31: commands and frames follow the wire rules`. A send command with an undeclared key is refused. Each command line gets exactly one answer frame with its id. Each send frame is one JSON object on one stdout line, and it validates against its schema. Every send ends with a `sendResult`.
     - Done when: `bun test --preload ./scripts/preload.ts test/serve-contract.test.ts -t "Property 31:"` fails, because `send.plan` is not in `ArgsSchemas` yet.
-  - [~] 9.2 Build the send schemas in protocol.ts
+  - [x] 9.2 Build the send schemas in protocol.ts
     - Requirements: R15.1, R15.4, R15.5. Design: §3.10, §4.5. OI-14.
     - Files: `src/serve/protocol.ts`.
     - Build: `SendSourceSchema`, `SendTargetSchema`, `ArgsSchemas` for the four send commands (strict), `SendPlanFrameSchema`, `SendRunFrameSchema`, `SendResultFrameSchema`, and `send.start` in the `needsConfirm` action list. `FRAME_SCHEMAS` keeps `trash`.
     - Done when: `bun run typecheck` exits 0, and `bun test --preload ./scripts/preload.ts test/serve-contract.test.ts -t "Property 31:"` still fails only because the frame writers do not exist yet.
-  - [~] 9.3 Write the Property 32 test (red)
+  - [x] 9.3 Write the Property 32 test (red)
     - Requirements: R15.4, R13.12. Design: §3.11, §2.7. Property 32.
     - Files: `test/units.test.ts` (describe `send round trip`).
     - Test: `Feature: send-to-phone, Property 32: frames and the record round-trip`. An outcome written as a `sendResult` frame and parsed gives an equal value. An outcome written to `SendRecord` and read back gives an equal value.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 32:"` fails, because `outcomeToFrame` does not exist in `src/serve/frames.ts` yet.
-  - [~] 9.4 Build the send frame writers
+  - [x] 9.4 Build the send frame writers
     - Requirements: R15.3, R15.4. Design: §3.11, §4.4.
     - Files: `src/serve/frames.ts`.
     - Build: `sendPlan`, `sendRun`, and `sendResult` writers, following the `trash` writer at line 115. Each writes one JSON line.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 32:"` and `bun test --preload ./scripts/preload.ts test/serve-contract.test.ts -t "Property 31:"` pass.
-  - [~] 9.5 Write the frame-type parity test (red)
+  - [x] 9.5 Write the frame-type parity test (red)
     - Requirements: R15.6. Design: §4.6, §7.3 U-FT. C16, C17, F-1.
     - Files: `test/units.test.ts` (describe `frame type parity`).
     - Test: every `head("…")` in `src/serve/frames.ts` appears in `FRAME_TYPES` in `apps/desktop/src-tauri/src/engine.rs`, and that list has no name the engine does not write. The list must hold 22 names.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "frame type parity"` fails, because `engine.rs` lists 18 names and omits `trash` and the send frames.
-  - [~] 9.6 Update FRAME_TYPES in engine.rs
+  - [x] 9.6 Update FRAME_TYPES in engine.rs
     - Requirements: R15.6. Design: §3.16, §4.6. F-1.
     - Files: `apps/desktop/src-tauri/src/engine.rs`.
     - Build: replace the array at line 85 with the 22 names in the order of §4.6.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "frame type parity"` passes, and `cd apps/desktop/src-tauri && cargo test` exits 0.
-  - [~] 9.7 Update the desktop engine mirror
+  - [x] 9.7 Update the desktop engine mirror
     - Requirements: R15.5, R15.6. Design: §3.17. OI-14. Notes N12 (the desktop answer keys).
     - Files: `apps/desktop/src/lib/engine/protocol.ts`.
     - Build: add the four commands to `CommandArgs`, the send shapes to `ANSWER_KEYS`, `send.start` to `NeedsConfirmFrame.action`, and the send frames to `Frame`. This file stays import-free (`test/units.test.ts` guards it).
     - Done when: `cd apps/desktop && bun run check` reports 0 errors and 0 warnings, and `bun run test` exits 0.
-  - [~] 9.8 Add the send kind to the pending register
+  - [x] 9.8 Add the send kind to the pending register
     - Requirements: R12.4. Design: §3.13. C13, F-17.
     - Files: `src/serve/pending.ts`.
     - Build: `PendingKind` gains `"send"`, and entries gain an optional `send` field. The 10-minute TTL does not change.
     - Done when: `bun run typecheck` exits 0, and `bun run test` exits 0.
-  - [~] 9.9 Build the SendController planning path
+  - [x] 9.9 Build the SendController planning path
     - Requirements: R12.1, R11.1, R14.3, R14.4, R14.5. Design: §3.12, §2.6 (plans). OI-19, OI-20. Notes N5 (file placement).
     - Files: `src/send/controller.ts` (new).
     - Build: `plan(request)` answers at once and runs `buildSendPlan` in the background. It stores the plan under the send id. `folders(args)` returns strict listings, with `source` set to `readdir` or `phone-find` (OI-19). `cancel` during planning stores nothing (OI-20). `dispose()` cancels and waits.
     - Done when: `bun run typecheck` exits 0.
-  - [~] 9.10 Wire the send commands into dispatch.ts
+  - [x] 9.10 Wire the send commands into dispatch.ts
     - Requirements: R15.1, R15.2, R15.8. Design: §3.12, §4.5. D11.
     - Files: `src/serve/dispatch.ts`.
     - Build: `send.plan`, `send.confirm`, `send.cancel`, and `send.folders` in `handlerTable`. `createContext` creates the `TransferLock` and `ctx.sends`.
     - Done when: `bun run typecheck` exits 0, and `bun run test` exits 0. `git log -1 --format=%s` prints `feat(send): add send protocol, frames, and commands` after this task's group commit for tasks 9.1 to 9.10.
-  - [~] 9.11 Checkpoint: protocol and frames
+  - [x] 9.11 Checkpoint: protocol and frames
     - Requirements: R16.11, R15.7. Design: §3.10 to §3.13.
     - Files: none.
     - Done when: `bun run test`, `bun run typecheck`, and `cd apps/desktop && bun run check` exit 0.

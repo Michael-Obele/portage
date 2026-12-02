@@ -155,6 +155,7 @@ export async function serve(opts: ServeOptions = {}): Promise<number> {
     // Input ran out. A backgrounded scan was asked for, so finish it and emit
     // its frame rather than dropping a report the engine already computed.
     await ctx.scans.settle();
+    await ctx.sends.dispose();
     return 0;
   } finally {
     process.off("unhandledRejection", onRejection);

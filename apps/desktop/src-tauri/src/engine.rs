@@ -74,7 +74,7 @@ fn log_path() -> Option<PathBuf> {
 
 /// Every frame type the engine can write: keyed by `&'static str` so no String is
 /// leaked per frame. Anything not listed is forwarded but not remembered.
-const FRAME_TYPES: [&str; 18] = [
+const FRAME_TYPES: [&str; 22] = [
     "ready",
     "notice",
     "log",
@@ -88,11 +88,15 @@ const FRAME_TYPES: [&str; 18] = [
     "dupes",
     "purgePlan",
     "doctor",
+    "trash",
     "status",
     "browse",
     "needsConfirm",
     "answer",
     "bye",
+    "sendPlan",
+    "sendRun",
+    "sendResult",
 ];
 
 /// Remember `line` as the last frame of its type, for the types in `FRAME_TYPES`.

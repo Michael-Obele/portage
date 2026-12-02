@@ -39,6 +39,10 @@ const ARGS: Record<CommandType, Record<string, unknown> | undefined> = {
 	"trash.status": undefined,
 	"trash.empty": { trashId: "trash-2026-11-08-01", confirm: "trash-2026-11-08-01" },
 	"trash.restore": { keys: ["r1"] },
+	"send.plan": { source: { kind: "drive", folder: "Movies" }, target: { deviceId: "dev-1", folder: "/sdcard/Movies" } },
+	"send.confirm": { sendId: "send-fixture-1", confirm: "send-fixture-1" },
+	"send.cancel": { sendId: "send-fixture-1" },
+	"send.folders": { side: "drive" },
 	shutdown: undefined,
 };
 

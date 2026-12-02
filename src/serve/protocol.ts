@@ -20,6 +20,7 @@ import type {
 } from "#lib/serve/view.svelte.ts";
 import type { EngineSummary, FileEvent } from "#lib/xfer/engine.ts";
 import type { PurgeCandidate } from "#lib/xfer/purge.ts";
+import type { SendOutcome, SendPlan, SendRunState } from "#lib/send/types.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -56,6 +57,31 @@ export const EnvelopeSchema = v.strictObject({
 
 /** `{}` for the commands that take nothing. Still strict: `{}` or nothing. */
 const EmptyArgs = v.strictObject({});
+
+// --- send (R15) ---------------------------------------------------------------
+
+/** A drive folder is relative to the archive; a phone folder is absolute. */
+export const SendSourceSchema = v.variant("kind", [
+  v.strictObject({ kind: v.literal("drive"), folder: v.string() }),
+  v.strictObject({
+    kind: v.literal("phone"),
+    deviceId: v.string(),
+    folder: v.string(),
+  }),
+]);
+export const SendTargetSchema = v.strictObject({
+  deviceId: v.string(),
+  folder: v.string(),
+});
+const SendFoldersSchema = v.variant("side", [
+  v.strictObject({ side: v.literal("drive"), folder: v.optional(v.string()) }),
+  v.strictObject({
+    side: v.literal("phone"),
+    deviceId: v.string(),
+    path: v.string(),
+  }),
+]);
+const sendIdSchema = v.pipe(v.string(), v.minLength(1, "a send needs a sendId"));
 
 const sinceSchema = v.optional(v.string());
 const deviceFilterSchema = v.optional(v.string());
@@ -203,6 +229,19 @@ export const ArgsSchemas = {
       v.minLength(1, "trash.restore needs at least one key"),
     ),
   }),
+
+  "send.plan": v.strictObject({
+    source: SendSourceSchema,
+    target: SendTargetSchema,
+    replace: v.optional(v.boolean(), false),
+    move: v.optional(v.boolean(), false),
+  }),
+  "send.confirm": v.strictObject({
+    sendId: sendIdSchema,
+    confirm: v.string(),
+  }),
+  "send.cancel": v.strictObject({ sendId: sendIdSchema }),
+  "send.folders": SendFoldersSchema,
 
   shutdown: EmptyArgs,
 } as const;
@@ -477,7 +516,7 @@ export const BrowseFrameSchema = v.strictObject({
 export const NeedsConfirmFrameSchema = v.strictObject({
   ...frameHeader("needsConfirm"),
   actionId: v.string(),
-  action: v.picklist(["dupes.apply", "purge.apply", "trash.empty"]),
+  action: v.picklist(["dupes.apply", "purge.apply", "trash.empty", "send.start"]),
   paths: v.array(v.string()),
   count: v.number(),
   bytes: v.number(),
@@ -533,6 +572,36 @@ export type TrashFramePayload = Omit<
   "v" | "type"
 >;
 
+/** A plan the owner can read before anything is written. */
+export const SendPlanFrameSchema = v.strictObject({
+  ...frameHeader("sendPlan"),
+  plan: enginePayload<SendPlan>("SendPlan"),
+});
+export type SendPlanFramePayload = Omit<
+  v.InferOutput<typeof SendPlanFrameSchema>,
+  "v" | "type"
+>;
+
+/** Progress of a running send, about ten times a second. */
+export const SendRunFrameSchema = v.strictObject({
+  ...frameHeader("sendRun"),
+  run: enginePayload<SendRunState>("SendRunState"),
+});
+export type SendRunFramePayload = Omit<
+  v.InferOutput<typeof SendRunFrameSchema>,
+  "v" | "type"
+>;
+
+/** Once, when a send settles: finished, cancelled, refused, or expired. */
+export const SendResultFrameSchema = v.strictObject({
+  ...frameHeader("sendResult"),
+  outcome: enginePayload<SendOutcome>("SendOutcome"),
+});
+export type SendResultFramePayload = Omit<
+  v.InferOutput<typeof SendResultFrameSchema>,
+  "v" | "type"
+>;
+
 /** Exactly one per command id, always — including on failure. */
 export const AnswerFrameSchema = v.strictObject({
   ...frameHeader("answer"),
@@ -565,6 +634,9 @@ export const FRAME_SCHEMAS = {
   needsConfirm: NeedsConfirmFrameSchema,
   answer: AnswerFrameSchema,
   bye: ByeFrameSchema,
+  sendPlan: SendPlanFrameSchema,
+  sendRun: SendRunFrameSchema,
+  sendResult: SendResultFrameSchema,
 } as const;
 
 export type FrameType = keyof typeof FRAME_SCHEMAS;

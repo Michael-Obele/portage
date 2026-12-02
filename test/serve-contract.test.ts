@@ -5,11 +5,11 @@
  * real answers carry exactly those keys, and the payload FRAME precedes its answer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { DEFAULT_CONFIG } from "../src/config/schema.ts";
+import { DEFAULT_CONFIG, STATE_DIR } from "../src/config/schema.ts";
 import type { ResolvedConfig } from "../src/config/load.ts";
 import { serve } from "../src/serve/index.ts";
 import {
@@ -321,4 +321,34 @@ describe("send wire rules", () => {
     expect(onlyAnswer(frames, "w2").ok).toBe(true);
     expect(frames.some((frame) => frame.type === "sendResult")).toBe(true);
   });
+
+  test("send.folders lists the archive's folders and never the state folder", async () => {
+    const resolved = await tempConfig();
+    const root = resolved.config.dest_root;
+    await mkdir(join(root, "Movies"));
+    await mkdir(join(root, STATE_DIR));
+    await writeFile(join(root, "loose.txt"), "x");
+    const frames = await session([cmd("f1", "send.folders", { side: "drive" })], resolved);
+    const answer = onlyAnswer(frames, "f1");
+    expect(answer.ok).toBe(true);
+    expect(answer.data).toEqual({
+      listing: "ok",
+      folders: ["Movies"],
+      truncated: false,
+      total: 1,
+      source: "readdir",
+    });
+  });
+
+  test("send.folders refuses a folder that leaves the archive", async () => {
+    const frames = await session(
+      [cmd("f2", "send.folders", { side: "drive", folder: "../../etc" })],
+      await tempConfig(),
+    );
+    expect(onlyAnswer(frames, "f2").data).toEqual({
+      listing: "unreadable",
+      reason: "the drive folder must be inside the archive",
+    });
+  });
 });
+

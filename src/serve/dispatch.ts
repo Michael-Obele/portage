@@ -58,6 +58,8 @@ import { PendingRegister } from "#lib/serve/pending.ts";
 import { RunController, type PullRunArgs } from "#lib/serve/run.ts";
 import { DupeScanController, rootsKeyOf } from "#lib/serve/scan.ts";
 import { MoveRegister } from "#lib/serve/moves.ts";
+import { SendController } from "#lib/send/controller.ts";
+import { TransferLock } from "#lib/serve/transfer-lock.ts";
 import {
   ArgsSchemas,
   COMMAND_TYPES,
@@ -84,6 +86,10 @@ export interface ServeContext {
   scans: DupeScanController;
   /** What this engine moved to the trash, so a move can be undone. */
   moves: MoveRegister;
+  /** One transfer at a time across pull and send (D21). */
+  lock: TransferLock;
+  /** Planned and running sends, keyed by send id. */
+  sends: SendController;
   logger: Logger;
   /** Re-read per command, so a `config.set` takes effect on the next one. */
   resolveConfig(): Promise<ResolvedConfig>;
@@ -101,6 +107,8 @@ export interface ContextInit {
   runs?: RunController;
   scans?: DupeScanController;
   moves?: MoveRegister;
+  lock?: TransferLock;
+  sends?: SendController;
   logger?: Logger;
   resolveConfig?: () => Promise<ResolvedConfig>;
   adb?: () => Promise<Adb | null>;
@@ -123,12 +131,23 @@ export function createContext(init: ContextInit): ServeContext {
       return adbOnce;
     });
 
+  const pending = init.pending ?? new PendingRegister();
   return {
     frames: init.frames,
-    pending: init.pending ?? new PendingRegister(),
+    pending,
     runs: init.runs ?? new RunController(init.frames),
     scans: init.scans ?? new DupeScanController(),
     moves: init.moves ?? new MoveRegister(),
+    lock: init.lock ?? new TransferLock(),
+    sends:
+      init.sends ??
+      new SendController({
+        frames: init.frames,
+        pending,
+        adb,
+        resolveConfig,
+        spawn: init.spawn ?? realSpawn,
+      }),
     logger: init.logger ?? silentLogger,
     resolveConfig,
     adb,
@@ -1376,10 +1395,46 @@ const handlerTable = {
     return { restored: restored.length, refused, bytesRestored };
   },
 
+  "send.plan": async (args: ArgsFor<"send.plan">, ctx: ServeContext) => {
+    const planned = ctx.sends.plan({
+      source: args.source,
+      target: args.target,
+      replace: args.replace,
+      move: args.move,
+    });
+    return { ...planned, status: "planning" };
+  },
+
+  /**
+   * Phase 9: the confirm gate is not built, so nothing starts. A refusal here is
+   * honest; the start step replaces this handler.
+   */
+  "send.confirm": (_args: ArgsFor<"send.confirm">) => {
+    throw preconditionError(
+      "starting a send is not wired yet",
+      "plan the send again once the start step is in place",
+    );
+  },
+
+  "send.cancel": async (args: ArgsFor<"send.cancel">, ctx: ServeContext) => {
+    const effect = ctx.sends.cancel(args.sendId);
+    if (!effect) {
+      throw preconditionError(
+        "no send is being planned under that id",
+        "plan the send again",
+      );
+    }
+    return { cancelling: true, effect: effect.effect };
+  },
+
+  "send.folders": async (args: ArgsFor<"send.folders">, ctx: ServeContext) =>
+    ctx.sends.folders(args),
+
   shutdown: async (_args: unknown, ctx: ServeContext) => {
     // Drop the run without a terminal frame: the process is about to exit 0, and
     // writing `run` into a closing pipe would lose it anyway.
     ctx.runs.dispose();
+    await ctx.sends.dispose();
     return { stopping: true };
   },
 };
