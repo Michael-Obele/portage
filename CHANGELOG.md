@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.1.24](https://github.com/Michael-Obele/portage/compare/v0.1.23...v0.1.24) (2026-12-02)
+
+
+### Features
+
+* **send:** add hash verdicts, partial names, and phone breaker ([c91d45d](https://github.com/Michael-Obele/portage/commit/c91d45dca3a485d4904d9b842e0ee5671c0b4457))
+* **send:** add outcome counts per final state ([48adcca](https://github.com/Michael-Obele/portage/commit/48adccaa51b61e9bf3e48918164bfb2cdfaac325))
+* **send:** add partial cleanup and leftover listing ([cd06123](https://github.com/Michael-Obele/portage/commit/cd0612327115b9f024ed9364f1364368f71d052e))
+* **send:** add per-file order, verification, and cancel ([6864c61](https://github.com/Michael-Obele/portage/commit/6864c619a5bf338a7807fbf4ef4260c2c898b9cb))
+* **send:** add progress figures and run state ([206ca6d](https://github.com/Michael-Obele/portage/commit/206ca6d1022c71c2a754893deaa9790fc80bbd32))
+* **send:** add send protocol, frames, and commands ([2ddca53](https://github.com/Michael-Obele/portage/commit/2ddca53c1e4e657c4e494c2c005539653582aece))
+* **send:** add the flush outcome rules ([830b76d](https://github.com/Michael-Obele/portage/commit/830b76d832fcbb4dfe6d9fe7abf88da719ae973f))
+* **send:** add the move steps with fresh hashes ([33f79cd](https://github.com/Michael-Obele/portage/commit/33f79cdcf83fd49764cd9e6d0bd6bc16a44c8e08))
+* **send:** add the one-file-in-flight rule ([777e8f7](https://github.com/Michael-Obele/portage/commit/777e8f72a4dfbb5fa37a0f881eea7bb6c665d91e))
+* **send:** add the per-file copy order ([a79cecd](https://github.com/Michael-Obele/portage/commit/a79cecd6d9064d8394ad0933874032dc380e41d8))
+* **send:** add the send job with cancel ([ead544c](https://github.com/Michael-Obele/portage/commit/ead544c2867af2c3a113cff27b4d4d1fd0bbda84))
+* **send:** handle fake cases 1 to 5 in the job ([c07bdd2](https://github.com/Michael-Obele/portage/commit/c07bdd253029658333234f6121c0b0549f36e8af))
+* **send:** handle fake cases 6 to 10 in the job ([f22c24e](https://github.com/Michael-Obele/portage/commit/f22c24eca529645ef05d36df2410f88b5ef0bc9c))
+* **send:** refuse to write, rename, or remove on the archive ([92ef06a](https://github.com/Michael-Obele/portage/commit/92ef06a1c56e027cd3db60cd9f4eb076e51e9331))
+* **settings:** add bounded jobs, verify and transport controls ([e0517a2](https://github.com/Michael-Obele/portage/commit/e0517a20fdf3e12599aadf69d43ea3d92db90691))
+
+
+### Bug Fixes
+
+* **desktop:** keep engine band in content column, toasts top-right ([8e5bb32](https://github.com/Michael-Obele/portage/commit/8e5bb32cae8b7270fecbfb6510ee610388462b5a))
+* **desktop:** move toasts to top centre so header buttons stay clear ([18b6785](https://github.com/Michael-Obele/portage/commit/18b67858787b28ccf17b286e3ee9a2ef77b48363))
+* **desktop:** stop Transfer clipping and toast overlap ([1f3c736](https://github.com/Michael-Obele/portage/commit/1f3c736291405edddbc874938c4890da6f308e58))
+* **desktop:** stop Transfer table scrolling sideways at 1024 px ([2c677fc](https://github.com/Michael-Obele/portage/commit/2c677fc863a5cf69fc372ab942da6bbe678b42bd))
+* **duplicates:** say nothing moved instead of a zero-file success ([3fa03e8](https://github.com/Michael-Obele/portage/commit/3fa03e8c0a649c68d66843f15b2aa6205e484e30))
+
+
+### Documentation
+
+* **spec:** tick the job checkpoint ([57784d7](https://github.com/Michael-Obele/portage/commit/57784d74fc6096f7ff045465e1f5fb5fe797ce3b))
+
+
+### Tests
+
+* **send:** add fixed fake cases 11 to 15, already handled ([6bc1147](https://github.com/Michael-Obele/portage/commit/6bc114792f0745932d8bca90dc758e1dc347546d))
+* **send:** add red test for cancel ([24e2d94](https://github.com/Michael-Obele/portage/commit/24e2d94b5c9705ef38e2c9ed53ee2e9294d965cd))
+* **send:** add red test for flush outcomes ([da4e02e](https://github.com/Michael-Obele/portage/commit/da4e02e93894af904b6b0e15244839b576dd21a2))
+* **send:** add red test for in-flight limit ([4b0d1f6](https://github.com/Michael-Obele/portage/commit/4b0d1f687cf80d0b49b472d83e9174cb88c6122f))
+* **send:** add red test for outcome counts ([e14b092](https://github.com/Michael-Obele/portage/commit/e14b0920d420835a4fa0604abb9233a1f6ba7768))
+* **send:** add red test for partial cleanup ([2af9835](https://github.com/Michael-Obele/portage/commit/2af9835de69557afd11d37192fd91029e68299c4))
+* **send:** add red test for progress figures ([19cc348](https://github.com/Michael-Obele/portage/commit/19cc34809643521e9925536df24de9762bdd261b))
+* **send:** add red test for the archive write guard ([8af0d77](https://github.com/Michael-Obele/portage/commit/8af0d77a0a4550cccd27f50b1ab9edd63066918d))
+* **send:** add red test for the move steps ([d90a233](https://github.com/Michael-Obele/portage/commit/d90a233bbc3b6aaa206e525b9e76271128f2103e))
+* **send:** add red tests for fixed fake cases 1 to 5 ([eb0de12](https://github.com/Michael-Obele/portage/commit/eb0de1237289bd0ef71ac350e24c1d5c119b8340))
+* **send:** add red tests for fixed fake cases 6 to 10 ([5e1484e](https://github.com/Michael-Obele/portage/commit/5e1484e7ec546d86042627baa878bc56087475cc))
+* **send:** add red tests for starting a send job ([03c6740](https://github.com/Michael-Obele/portage/commit/03c67405d80812b250eb9d4bfe8087a3ce4300c7))
+* **send:** add red tests for the per-file order ([a523adf](https://github.com/Michael-Obele/portage/commit/a523adf5ac44e01adc59b6af2bfe620b669f7627))
+* **send:** add red tests for the wire rules, round trip, and parity ([0ea16a6](https://github.com/Michael-Obele/portage/commit/0ea16a69f7df4a95b3cbf0b790798d44a1067516))
+* **send:** add red tests for verification, partials, and breakers ([257ff92](https://github.com/Michael-Obele/portage/commit/257ff922739c6c25cdfdadb417352485c6b5c4f8))
+
+
+### Style
+
+* **desktop:** shorten transfer-rows comment to the comment limit ([de516e0](https://github.com/Michael-Obele/portage/commit/de516e0956566032214e44144669304afc3f8dde))
+* **send:** shorten controller comment to the comment limit ([9042eb9](https://github.com/Michael-Obele/portage/commit/9042eb99dd0e6c4eb4fc0a9033c3576de19fd92b))
+
 ## [0.1.23](https://github.com/Michael-Obele/portage/compare/v0.1.22...v0.1.23) (2026-11-29)
 
 
