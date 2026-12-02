@@ -3776,3 +3776,15 @@ describe("send cancel", () => {
     for (const run of cases) await run();
   });
 });
+
+describe("send concurrency", () => {
+  test("Feature: send-to-phone, Property 26: at most one file is in flight to a phone", async () => {
+    const { effectiveInFlight } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    seededCases(26, 100, (rng) => {
+      const requested = rng.int(-2, 64);
+      // A read link speed and an unread one both give one file at a time (OI-3, R11.13).
+      expect(effectiveInFlight(requested, rng.pick([null, 480, 5000, 0]))).toBe(1);
+    });
+  });
+});

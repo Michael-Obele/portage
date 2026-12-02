@@ -514,7 +514,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `cancel()` sets `cancelRequested`, aborts the child processes of the current step, and stops the job from starting another file. It returns before the file in progress ends.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 25:"` passes.
-  - [~] 8.19 Write the Property 26 test (red)
+  - [x] 8.19 Write the Property 26 test (red)
     - Requirements: R11.10 to R11.13. Design: §2.6, §1.3. D4. OI-3. Property 26.
     - Files: `test/units.test.ts` (describe `send concurrency`).
     - Test: `Feature: send-to-phone, Property 26: at most one file is in flight to a phone`. For any requested number, the effective number per phone is 1 (OI-3). An unread link speed also gives 1 and is reported as "not read" (R11.13).
