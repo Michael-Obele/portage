@@ -479,7 +479,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send flush outcome`).
     - Test: `Feature: send-to-phone, Property 18: a file is done only after verification and both flushes`. A failed or timed-out flush 1 fails the file and removes the partial. A failed flush 2, after the rename, gives "in place, not confirmed flushed". Only verification plus both flushes gives done.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 18:"` fails, because the flush outcome rules are not in `src/send/job.ts` yet.
-  - [~] 8.12 Build the flush outcome rules
+  - [x] 8.12 Build the flush outcome rules
     - Requirements: R10.6, R10.7. Design: EH-7, EH-8. D17.
     - Files: `src/send/job.ts`.
     - Build: the flush outcome logic that `runFileSteps` calls after flush 1 and flush 2.

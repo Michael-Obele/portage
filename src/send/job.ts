@@ -197,6 +197,21 @@ function describeCall(call: PhoneCall | { kind: "refused"; reason: string }, wha
   return call.reason;
 }
 
+export type FlushJudgement =
+  | { ok: true; flush: "flushed" }
+  | { ok: false; flush: "failed" | "timeout"; reason: string };
+
+/** Flush 1 failing fails the file (EH-7). Flush 2 failing leaves it in place, unconfirmed (EH-8). */
+export function judgeFlush(
+  step: 1 | 2,
+  call: PhoneCall | { kind: "refused"; reason: string },
+): FlushJudgement {
+  if (call.kind === "ok") return { ok: true, flush: "flushed" };
+  const flush = call.kind === "timeout" ? "timeout" : "failed";
+  if (step === 2) return { ok: false, flush, reason: "in place, not confirmed flushed" };
+  return { ok: false, flush, reason: `flush before the rename ${flush === "timeout" ? "timed out" : "failed"}` };
+}
+
 /** The per-file order of design §2.3, steps 1 to 9. */
 export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<FileResult> {
   const r = blank(file);
@@ -284,11 +299,12 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
 
   // 6. Flush 1.
   const first = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline, ctx.signal));
-  if (first.kind !== "ok") {
+  const flushed = judgeFlush(1, first);
+  r.flushFirst = flushed.flush;
+  if (!flushed.ok) {
     await removePartial();
-    return end("failed", "flush failed");
+    return end("failed", flushed.reason);
   }
-  r.flushFirst = "flushed";
 
   // 7. Rename, then the adapter's own check.
   const moved = await phone(() =>
@@ -302,8 +318,12 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
 
   // 8. Flush 2.
   const second = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline));
-  if (second.kind !== "ok") return end("failed", "flush failed");
-  r.flushSecond = "flushed";
+  const settled = judgeFlush(2, second);
+  r.flushSecond = settled.flush;
+  if (!settled.ok) {
+    r.flushOutcome = "not-flushed";
+    return end("in-place-not-confirmed", settled.reason);
+  }
 
   // 9. Done.
   r.flushOutcome = "flushed";
