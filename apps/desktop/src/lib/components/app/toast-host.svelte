@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * The toast region: engine `notice` frames plus local confirmations. Top
-	 * right, three at a time, at most ONE action each — two would be a dialog.
+	 * centre, three at a time, at most ONE action each — two would be a dialog.
 	 * sonner renders; `app.notices` is the model. Mirror by id so a dismissal in
 	 * either place is gone from both.
 	 */
@@ -48,13 +48,14 @@
 	});
 </script>
 
+<!-- 0.5rem: at 3.5rem the top-right toast hid header buttons at 1024 px. -->
 <Toaster
 	{theme}
-	position="top-right"
+	position="top-center"
 	visibleToasts={3}
 	closeButton
 	richColors={false}
-	offset={{ top: '3.5rem' }}
+	offset={{ top: '0.5rem' }}
 	toastOptions={{
 		class: density === 'compact' ? 'text-label' : 'text-body'
 	}}
