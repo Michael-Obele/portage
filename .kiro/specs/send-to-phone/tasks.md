@@ -589,7 +589,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send job start`).
     - Test: `startSendJob` refuses when a pull holds the lock, naming the holder. It inserts the job and file rows, runs in the background, and releases the lease in a `finally`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send job start"` fails, because `startSendJob` does not exist in `src/send/job.ts` yet.
-  - [~] 8.34 Build startSendJob
+  - [x] 8.34 Build startSendJob
     - Requirements: R5.7, R11.1, R13.12. Design: §3.3. D21.
     - Files: `src/send/job.ts`.
     - Build: `startSendJob(plan, deps, sink)` takes the lock (task 3.5), writes the record rows (task 3.3), runs the job in the background, and releases the lease in `finally`.

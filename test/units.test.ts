@@ -4431,3 +4431,44 @@ describe("send job start", () => {
     }
   });
 });
+
+describe("send source reads", () => {
+  test("driveSourceOps reads size and hash through the archive probe, and a missing file is missing", async () => {
+    const { driveSourceOps } = await import("../src/send/job.ts");
+    const { makeTempDrive } = await import("./helpers.ts");
+    const drive = await makeTempDrive();
+    try {
+      const path = join(drive.root, "a.bin");
+      await writeFile(path, "hello");
+      const ops = driveSourceOps(drive.root);
+      const signal = new AbortController().signal;
+      expect(await ops.stat(path, signal)).toEqual({ kind: "file", size: 5 });
+      expect(await ops.hash(path, 5, signal)).toEqual({
+        kind: "ok",
+        sha256: new Bun.CryptoHasher("sha256").update("hello").digest("hex"),
+      });
+      expect((await ops.stat(join(drive.root, "gone"), signal)).kind).toBe("missing");
+      expect((await ops.stat(drive.root, signal)).kind).toBe("unreadable");
+      expect(ops.stopped()).toBe(false);
+    } finally {
+      await drive.cleanup();
+    }
+  });
+
+  test("a tripped archive breaker ends the job after the file and names the archive", async () => {
+    const { SendJob, ARCHIVE_STOPPED } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      const files = [w.driveFile("a.mp4", 64, 0x41, 1), w.driveFile("b.mp4", 64, 0x42, 2)];
+      const base = await w.ctx("drive", { archiveStopped: () => w.events.includes("write") });
+      const sink = { run() {}, result() {}, notice() {} };
+      const out = await new SendJob(jobPlan(files), base, sink, { recordPath: "/r.db" }).run();
+      expect(out.state).toBe("refused");
+      expect(out.refusal?.reason).toBe(ARCHIVE_STOPPED);
+      expect(out.files.map((f) => f.state)).toEqual(["verified-done", "not-started"]);
+    } finally {
+      w.cleanup();
+    }
+  });
+});

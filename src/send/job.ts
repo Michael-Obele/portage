@@ -6,8 +6,13 @@
 
 import { posix } from "node:path";
 
+import type { TransferLock } from "#lib/serve/transfer-lock.ts";
+import { breakerFor, probe, statDrive } from "#lib/util/probe.ts";
+import { sha256File } from "#lib/util/hash.ts";
+
 import { NO_SHA256_REASON, PHONE_TIMEOUT_REASON, type Adb } from "#lib/device/adb.ts";
 import { flushDeadlineMs } from "#lib/util/durable.ts";
+import type { SendRecord } from "./record.ts";
 import { EWMA_ALPHA, honestEta } from "#lib/serve/view.svelte.ts";
 
 import {
@@ -616,7 +621,7 @@ export class SendJob {
     private readonly plan: SendPlan,
     private readonly base: JobContext,
     private readonly sink: SendSink,
-    private readonly opts: { recordPath: string },
+    private readonly opts: { recordPath: string; onFile?: (result: FileResult) => void },
   ) {
     this.meter = new RateMeter(base.now());
   }
@@ -645,12 +650,15 @@ export class SendJob {
       for (const file of plan.files) {
         if (file.verdict !== "copy" && file.verdict !== "replace") {
           results.push(settled(file, stateForVerdict(file.verdict), file.reason));
+          this.opts.onFile?.(results[results.length - 1] as FileResult);
         } else if (this.cancelRequested || this.stop) {
           results.push(settled(file, "not-started", this.stop?.reason ?? "cancelled before it started"));
+          this.opts.onFile?.(results[results.length - 1] as FileResult);
         } else {
           const result = await this.runOne(file);
           results.push(result);
           this.stop = await this.stopAfter(result);
+          this.opts.onFile?.(result);
           this.doneBytes += result.bytesMoved;
           this.current = null;
           this.emit(true);
@@ -768,4 +776,161 @@ const NOT_READ: readonly FinalState[] = ["could-not-read-source", "could-not-rea
 /** A file the job did not run, or could not start. */
 function settled(file: PlanFile, state: FinalState, reason: string | null): FileResult {
   return { ...blank(file), state, reason };
+}
+
+/** Archive reads go through the drive probe, so the archive breaker counts them (R6.3, R6.10). */
+export function driveSourceOps(archiveRoot: string): SourceOps & { stopped: () => boolean } {
+  return {
+    stopped: () => breakerFor(archiveRoot).tripped,
+    async stat(path) {
+      const seen = await statDrive(archiveRoot, path);
+      if (seen.kind === "ok") {
+        return seen.value.isFile
+          ? { kind: "file", size: seen.value.size }
+          : { kind: "unreadable", reason: "not a regular file" };
+      }
+      if (seen.kind === "missing") return { kind: "missing" };
+      return { kind: "unreadable", reason: seen.message };
+    },
+    async hash(path, size) {
+      const seen = await probe(archiveRoot, "hash", () => sha256File(path), flushDeadlineMs(size));
+      if (seen.kind === "missing") return { kind: "missing" };
+      if (seen.kind === "unreadable") return { kind: "unreadable", reason: seen.message };
+      if (seen.value === null) return { kind: "unreadable", reason: "the file could not be read" };
+      return { kind: "ok", sha256: seen.value };
+    },
+  };
+}
+
+/** The source phone's side of a phone-to-phone copy. */
+export function phoneSourceOps(adb: Pick<Adb, "statPhonePath" | "sha256Phone">, serial: string): SourceOps {
+  return {
+    async stat(path) {
+      const seen = await adb.statPhonePath(serial, path, CALL_MS);
+      if (seen.kind === "file") return seen;
+      if (seen.kind === "missing") return seen;
+      return { kind: "unreadable", reason: seen.kind === "unreadable" ? seen.reason : "not a regular file" };
+    },
+    hash: (path, size, signal) => adb.sha256Phone(serial, path, flushDeadlineMs(size), signal),
+  };
+}
+
+export interface SendJobHandle {
+  readonly sendId: string;
+  /** Resolves after cleanup, with the lease released. */
+  readonly settled: Promise<SendOutcome>;
+  cancel(): CancelEffect;
+}
+
+export interface StartDeps {
+  base: JobContext;
+  lock: TransferLock;
+  record: SendRecord;
+  recordPath: string;
+}
+
+function dbBool(v: boolean | null): number | null {
+  return v === null ? null : v ? 1 : 0;
+}
+
+/**
+ * Takes the transfer lock, writes the record rows, and runs the job in the background.
+ * The lease is released in a `finally`, whatever the job does (R5.7, D21).
+ */
+export function startSendJob(
+  plan: SendPlan,
+  deps: StartDeps,
+  sink: SendSink,
+): SendJobHandle | { refused: string; fix: string } {
+  const lease = deps.lock.acquire("send");
+  if ("refused" in lease) {
+    return { refused: `a ${lease.holder} is running`, fix: "wait for it to finish" };
+  }
+  const { record, base } = deps;
+  try {
+    record.insertJob({
+      send_id: plan.sendId,
+      kind: plan.kind,
+      source_kind: plan.source.kind,
+      source_label: plan.source.label,
+      source_device_id: plan.source.deviceId,
+      target_device_id: plan.target.deviceId,
+      target_folder: plan.target.folder,
+      walker: plan.source.walker,
+      replace_included: plan.replaceIncluded ? 1 : 0,
+      move_included: plan.moveIncluded ? 1 : 0,
+      files_planned: plan.files.length,
+      bytes_planned: plan.bytesToWrite,
+      state: "running",
+      refusal: null,
+      reason: null,
+      started_at: base.now(),
+      finished_at: null,
+      folders_created: "[]",
+      leftover_partials: "[]",
+      host_temp_remaining: "[]",
+      relays: JSON.stringify([base.source.kind === "drive" ? "push" : base.relay]),
+    });
+    for (const f of plan.files) {
+      record.insertFile({
+        send_id: plan.sendId,
+        row_id: f.rowId,
+        source_path: f.sourcePath,
+        target_path: f.targetPath,
+        size: f.size,
+        expected_sha256: f.expectedSha256,
+        target_sha256: null,
+        host_sha256: null,
+        relay: "none",
+        write_method: "none",
+        state: "not-started",
+        reason: null,
+        bytes_moved: 0,
+        partial_path: null,
+        partial_removed: null,
+        host_temp_path: null,
+        host_temp_removed: null,
+        old_size: f.replaces?.oldSize ?? null,
+        old_sha256: f.replaces?.oldSha256 ?? null,
+        started_at: null,
+        finished_at: null,
+      });
+    }
+  } catch (err) {
+    lease.release();
+    return { refused: err instanceof Error ? err.message : String(err), fix: "check that the state directory is writable" };
+  }
+
+  const job = new SendJob(plan, base, sink, {
+    recordPath: deps.recordPath,
+    onFile: (r) =>
+      record.updateFile(plan.sendId, r.rowId, {
+        state: r.state,
+        reason: r.reason,
+        bytes_moved: r.bytesMoved,
+        expected_sha256: r.expectedSha256,
+        target_sha256: r.targetSha256,
+        host_sha256: r.hostSha256,
+        write_method: r.writeMethod,
+        partial_removed: dbBool(r.partialRemoved),
+        host_temp_removed: dbBool(r.hostTempRemoved),
+        started_at: r.startedAt,
+        finished_at: r.finishedAt,
+      }),
+  });
+  const settled = (async () => {
+    try {
+      const outcome = await job.run();
+      record.finishJob(plan.sendId, {
+        state: outcome.state,
+        finished_at: outcome.finishedAt,
+        reason: outcome.refusal?.reason ?? null,
+        refusal: outcome.refusal?.reason ?? null,
+      });
+      return outcome;
+    } finally {
+      lease.release();
+    }
+  })();
+  return { sendId: plan.sendId, settled, cancel: () => job.cancel() };
 }
