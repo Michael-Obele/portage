@@ -21,6 +21,7 @@ import {
 	groupTotals,
 	groupUnparsed,
 	memberTone,
+	moveNotice,
 	scanSentence,
 	selectKeys,
 	selectedPaths,
@@ -377,6 +378,21 @@ describe('applySummary', () => {
 				trashDir: null
 			})
 		).toEqual({ moved: 0, refused: 3, bytesMoved: 0, trashDir: null });
+	});
+});
+
+describe('moveNotice', () => {
+	test('a move that moved nothing does not claim space was freed', () => {
+		const notice = moveNotice({ moved: 0, refused: 0, bytesMoved: 0, trashDir: null });
+		expect(notice.level).toBe('warn');
+		expect(notice.text).toBe('Nothing was moved.');
+	});
+
+	test('a move that worked says the bytes went to the trash, not that they are freed', () => {
+		const notice = moveNotice({ moved: 2, refused: 0, bytesMoved: 1_500, trashDir: '/t' });
+		expect(notice.level).toBe('info');
+		expect(notice.text).toContain('2 files');
+		expect(notice.text).toContain('to the trash');
 	});
 });
 

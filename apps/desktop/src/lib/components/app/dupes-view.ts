@@ -230,6 +230,21 @@ function countOf(value: unknown): number {
  * Answer fields are `unknown` on the wire, so each is read defensively and a
  * missing array is zero files, never `NaN`.
  */
+/** The notice after a move. Says "nothing moved" rather than a 0-file success. */
+export function moveNotice(outcome: ApplySummary): { level: 'info' | 'warn'; text: string } {
+	if (outcome.refused > 0) {
+		return {
+			level: 'warn',
+			text: `Moved ${plural(outcome.moved, 'file')}; ${plural(outcome.refused, 'file')} were refused.`
+		};
+	}
+	if (outcome.moved === 0) return { level: 'warn', text: 'Nothing was moved.' };
+	return {
+		level: 'info',
+		text: `Moved ${plural(outcome.moved, 'file')} · ${formatBytes(outcome.bytesMoved)} to the trash. The space is freed when you empty it.`
+	};
+}
+
 export function applySummary(answer: AnswerFor<'dupes.apply'>): ApplySummary | null {
 	const record: Record<string, unknown> = { ...answer };
 	if ('needsConfirm' in record) return null;

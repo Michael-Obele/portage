@@ -14,6 +14,7 @@
 		confirmFacts,
 		groupTotals,
 		groupUnparsed,
+		moveNotice,
 		scanSentence,
 		selectKeys,
 		selectionFor,
@@ -374,12 +375,8 @@
 			// A report whose files have just moved is out of date, so re-scan
 			// before anything else is offered.
 			await scanNow();
-			app.pushNotice(
-				outcome.refused > 0 ? 'warn' : 'info',
-				outcome.refused > 0
-					? `Moved ${plural(outcome.moved, 'file')}; ${plural(outcome.refused, 'file')} were refused.`
-					: `Moved ${plural(outcome.moved, 'file')} · ${formatBytes(outcome.bytesMoved)} to the trash. The space is freed when you empty it.`
-			);
+			const notice = moveNotice(outcome);
+			app.pushNotice(notice.level, notice.text);
 			// The trash just grew, so the panel that offers to free it must appear
 			// now, not after the next visit.
 			void refreshTrash();
