@@ -3788,3 +3788,62 @@ describe("send concurrency", () => {
     });
   });
 });
+
+describe("send progress", () => {
+  test("Feature: send-to-phone, Property 33: progress figures have the meaning of the overall figures", async () => {
+    const { RateMeter, runStateFor } = await import("../src/send/job.ts");
+    const { EWMA_ALPHA, ETA_MIN_SAMPLES, ETA_MIN_BYTES, honestEta } = await import("../src/serve/view.svelte.ts");
+    const { seededCases } = await import("./helpers.ts");
+    expect([ETA_MIN_SAMPLES, ETA_MIN_BYTES]).toEqual([3, 30_000_000]);
+    seededCases(33, 120, (rng) => {
+      const total = rng.pick([10_000_000, 100_000_000, 1_000_000_000]);
+      const meter = new RateMeter(0);
+      let now = 0;
+      let bytes = 0;
+      let rate = 0;
+      let smooth = 0;
+      let lastAt = 0;
+      let lastBytes = 0;
+      let samples = 0;
+      for (let i = 0; i < rng.int(1, 40); i++) {
+        now += rng.int(1, 600);
+        bytes = Math.min(total, bytes + rng.int(0, 20_000_000));
+        meter.tick(bytes, now);
+        const avg = bytes / (Math.max(1, now) / 1000);
+        const window = now - lastAt;
+        if (window >= 200) {
+          const instant = Math.max(0, ((bytes - lastBytes) / window) * 1000);
+          rate = rate > 0 ? EWMA_ALPHA * instant + (1 - EWMA_ALPHA) * rate : instant;
+          smooth = smooth > 0 ? EWMA_ALPHA * avg + (1 - EWMA_ALPHA) * smooth : avg;
+          samples += 1;
+          lastAt = now;
+          lastBytes = bytes;
+        }
+        expect(meter.samples).toBe(samples);
+        expect(meter.smoothedBps).toBeCloseTo(smooth, 6);
+        expect(meter.instantBps ?? 0).toBeCloseTo(rate, 6);
+        expect(meter.averageBps).toBeCloseTo(avg, 6);
+      }
+      const state = runStateFor({
+        sendId: "s",
+        cancelling: false,
+        current: null,
+        filesDone: 1,
+        filesTotal: 3,
+        failed: 0,
+        skipped: 0,
+        refused: 0,
+        notReadable: 0,
+        cancelled: 0,
+        bytesDone: bytes,
+        bytesTotal: total,
+        meter,
+      });
+      expect(state.timeLeftSeconds).toBe(honestEta(bytes, total, meter.smoothedBps, meter.samples));
+      if (meter.samples < 3 || bytes < 30_000_000) expect(state.timeLeftSeconds).toBeNull();
+      expect(state.state).toBe("running");
+      expect(state.bytesDone).toBe(bytes);
+      expect(state.instantBps).toBe(meter.samples === 0 ? null : meter.instantBps);
+    });
+  });
+});

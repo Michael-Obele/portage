@@ -524,7 +524,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `effectiveInFlight(requested, linkMbps)` returns 1. The `jobs` setting is not read in v1.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 26:"` passes.
-  - [~] 8.21 Write the Property 33 test (red)
+  - [x] 8.21 Write the Property 33 test (red)
     - Requirements: R13.3, R13.10. Design: §4.2 `SendRunState`, §3.3. D13. C31 (`src/serve/view.svelte.ts`). Property 33.
     - Files: `test/units.test.ts` (describe `send progress`).
     - Test: `Feature: send-to-phone, Property 33: progress figures have the meaning of the overall figures`. Time left is `null` until 3 samples and 30,000,000 bytes exist. The rates use the transfer sink's smoothing constant.
