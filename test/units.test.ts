@@ -3764,9 +3764,9 @@ describe("send cancel", () => {
             expect(w.finalBytes(files[cut] as never)).toBeDefined();
             expect(current?.state).toBe(move ? "copied-source-kept" : "verified-done");
           }
-          // No source is removed unless its copy was verified in this send, and never after a cancel.
-          expect(w.events).not.toContain("remove-source");
-          for (const f of files) expect(w.phone.has(`${SRC}:${f.sourcePath}`) || !move).toBe(true);
+          // Only files finished before the cancel lose their source, and only a verified copy does.
+          expect(w.events.filter((e) => e === "remove-source").length).toBe(move ? cut : 0);
+          if (move) files.forEach((f, i) => expect(w.phone.has(`${SRC}:${f.sourcePath}`)).toBe(i >= cut));
           expect(outcome.state).toBe("cancelled");
         } finally {
           w.cleanup();
@@ -4275,5 +4275,32 @@ describe("send move", () => {
       });
     });
     for (const run of cases) await run();
+  });
+});
+
+describe("send move free space", () => {
+  test("Property 23: a move reads the source phone's free space before and after, and a copy does not", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    for (const move of [true, false]) {
+      const w = jobWorld({ move });
+      try {
+        let free = 1000;
+        const reads: string[] = [];
+        const file = move ? w.phoneFile() : w.driveFile();
+        const base = await w.ctx(move ? "phone" : "drive", {
+          freeBytes: async (serial) => {
+            reads.push(serial);
+            return (free += 100);
+          },
+        });
+        const sink = { run() {}, result() {}, notice() {} };
+        const out = await new SendJob(jobPlan([file], { move }), base, sink, { recordPath: "/r.db" }).run();
+        expect([out.freeBefore, out.freeAfter]).toEqual(move ? [1100, 1200] : [null, null]);
+        expect(reads.length).toBe(move ? 2 : 0);
+      } finally {
+        w.cleanup();
+      }
+    }
   });
 });

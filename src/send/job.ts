@@ -169,6 +169,8 @@ export interface FileContext {
   onPhase?: (phase: NonNullable<SendRunState["current"]>["phase"]) => void;
   /** The adb state of a serial: "device" when ready (EH-6). */
   attached?: (serial: string) => Promise<string>;
+  /** Free bytes on a phone folder's volume, read with `df` (R13.8). Used for a move only. */
+  freeBytes?: (serial: string, path: string) => Promise<number | null>;
   /** True once the archive breaker has tripped (EH-4). */
   archiveStopped?: () => boolean;
   now: () => number;
@@ -437,10 +439,28 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
 
   // 9. Done.
   r.flushOutcome = "flushed";
-  if (ctx.move && ctx.source.kind === "phone" && ctx.signal.aborted) {
-    return end("copied-source-kept", "copied, source kept: cancelled before the source was removed");
+  const done = replace ? "replaced" : "verified-done";
+  if (!ctx.move || ctx.source.kind !== "phone") return end(done, null);
+
+  // 10 and 11. Move only: both fresh hashes must match, then the source goes (R8.11, D22).
+  const keep = (why: string) => end("copied-source-kept", `copied, source kept: ${why}`);
+  const sourceSerial = ctx.source.serial;
+  if (ctx.signal.aborted) return keep("cancelled before the source was removed");
+  ctx.onPhase?.("hash-final");
+  const final = await phone(() => ctx.adb.sha256Phone(ctx.targetSerial, file.targetPath, deadline));
+  const fresh = await phone(() => ctx.adb.sha256Phone(sourceSerial, file.sourcePath, deadline));
+  r.finalSha256Fresh = final.kind === "ok" ? final.sha256 : null;
+  r.sourceSha256Fresh = fresh.kind === "ok" ? fresh.sha256 : null;
+  if (r.finalSha256Fresh === null) return keep("the copy could not be read again");
+  if (r.sourceSha256Fresh === null) return keep("the source could not be read again");
+  if (!verifyHashes([expected.sha256, r.finalSha256Fresh, r.sourceSha256Fresh])) {
+    return keep("the copy or the source changed after it was verified");
   }
-  return end(replace ? "replaced" : "verified-done", null);
+  if (ctx.signal.aborted) return keep("cancelled before the source was removed");
+  ctx.onPhase?.("remove-source");
+  const removed = await phone(() => ctx.adb.removePhone(sourceSerial, file.sourcePath, CALL_MS));
+  if (removed.kind !== "ok") return keep(describeCall(removed, "the removal"));
+  return end(done, "moved: source removed");
 }
 
 /** Step 4. Returns null on success, or the state and reason to fail the file with. */
@@ -600,6 +620,10 @@ export class SendJob {
     const { plan, base } = this;
     const startedAt = base.now();
     const results = this.results;
+    const moveFrom = plan.moveIncluded && base.source.kind === "phone" ? base.source.serial : null;
+    const freeAt = async () =>
+      moveFrom === null ? null : ((await base.freeBytes?.(moveFrom, plan.source.folder)) ?? null);
+    const freeBefore = await freeAt();
     try {
       for (const file of plan.files) {
         if (file.verdict !== "copy" && file.verdict !== "replace") {
@@ -630,8 +654,8 @@ export class SendJob {
       hostTempRemaining: results.flatMap((f) =>
         f.hostTempRemoved === false && f.hostTempPath !== null ? [f.hostTempPath] : [],
       ),
-      freeBefore: null,
-      freeAfter: null,
+      freeBefore,
+      freeAfter: await freeAt(),
       recordPath: this.opts.recordPath,
       refusal: this.stop?.refused ? { reason: this.stop.reason, fix: "use a phone that has sha256sum" } : null,
     };

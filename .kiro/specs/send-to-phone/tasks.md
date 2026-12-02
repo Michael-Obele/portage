@@ -569,7 +569,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send move`).
     - Test: `Feature: send-to-phone, Property 23: a move removes a source only after a verified copy in the same send`. The source is removed only when the copy was verified in this send, the final path was flushed and renamed, both fresh hashes equal the expected hash, and the owner confirmed the move. A failed removal gives "copied, source kept". With move not chosen, no removal call is made on any phone.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 23:"` fails, because the move steps do not exist in `src/send/job.ts` yet.
-  - [~] 8.30 Build the move steps
+  - [x] 8.30 Build the move steps
     - Requirements: R8.9, R8.11, R8.12. Design: §2.3 steps 10 and 11. D22. EH-11.
     - Files: `src/send/job.ts`.
     - Build: steps 10 and 11 of `runFileSteps`, which run only when move is chosen and the copy was verified in this send.
