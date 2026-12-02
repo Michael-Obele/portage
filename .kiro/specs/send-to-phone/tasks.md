@@ -539,7 +539,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send fake cases 1-5`).
     - Test: exit 0 with the wrong content; a missing hash tool; `sync` absent; a stall on a relay; a deadline on a hash. One test each.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send fake cases 1-5"` fails, because the job does not handle these cases yet.
-  - [~] 8.24 Make job.ts pass fake cases 1 to 5
+  - [x] 8.24 Make job.ts pass fake cases 1 to 5
     - Requirements: R16.2. Design: §7.3, EH-2, EH-5, EH-7.
     - Files: `src/send/job.ts`.
     - Build: the handling for each case, with the messages of EH-2, EH-5, and EH-7.

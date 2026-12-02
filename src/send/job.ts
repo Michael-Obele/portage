@@ -6,7 +6,7 @@
 
 import { posix } from "node:path";
 
-import { PHONE_TIMEOUT_REASON, type Adb } from "#lib/device/adb.ts";
+import { NO_SHA256_REASON, PHONE_TIMEOUT_REASON, type Adb } from "#lib/device/adb.ts";
 import { flushDeadlineMs } from "#lib/util/durable.ts";
 import { EWMA_ALPHA, honestEta } from "#lib/serve/view.svelte.ts";
 
@@ -282,6 +282,9 @@ export function judgeFlush(
   return { ok: false, flush, reason: `flush before the rename ${flush === "timeout" ? "timed out" : "failed"}` };
 }
 
+/** EH-2: nothing can be verified on a phone without `sha256sum`, so the send stops. */
+export const NO_HASH_TOOL = "sha256sum is not on this phone, so nothing here can be verified";
+
 /** The per-file order of design §2.3, steps 1 to 9. */
 export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<FileResult> {
   const r = blank(file);
@@ -333,7 +336,8 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   const expected = await ctx.sourceOps.hash(file.sourcePath, file.size, ctx.signal);
   if (expected.kind === "missing") return end("missing-since-plan", "missing since the plan");
   if (expected.kind === "unreadable") {
-    return end("could-not-read-source", `could not be read on the source: ${expected.reason}`);
+    const noTool = expected.reason === NO_SHA256_REASON;
+    return end("could-not-read-source", noTool ? NO_HASH_TOOL : `could not be read on the source: ${expected.reason}`);
   }
   if (file.expectedSha256 !== null && file.expectedSha256 !== expected.sha256) {
     return end("failed", "changed since the plan");
@@ -372,7 +376,8 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   if (verdict.kind !== "match") {
     await removePartial();
     const state = verdict.kind === "content differs" ? "failed" : "could-not-read-target";
-    return end(state, verdict.reason);
+    const noTool = target.kind === "unreadable" && target.reason === NO_SHA256_REASON;
+    return end(state, noTool ? NO_HASH_TOOL : verdict.reason);
   }
   r.targetSha256 = target.kind === "ok" ? target.sha256 : null;
   const compared = [expected.sha256, r.targetSha256, ...(r.hostSha256 === null ? [] : [r.hostSha256])];
@@ -561,6 +566,7 @@ export class SendJob {
   private doneBytes = 0;
   private current: SendProgress["current"] = null;
   private lastEmit = 0;
+  private stop: { reason: string; refused: boolean } | null = null;
 
   constructor(
     private readonly plan: SendPlan,
@@ -591,11 +597,13 @@ export class SendJob {
       for (const file of plan.files) {
         if (file.verdict !== "copy" && file.verdict !== "replace") {
           results.push(settled(file, stateForVerdict(file.verdict), file.reason));
-        } else if (this.cancelRequested) {
-          results.push(settled(file, "not-started", "cancelled before it started"));
+        } else if (this.cancelRequested || this.stop) {
+          results.push(settled(file, "not-started", this.stop?.reason ?? "cancelled before it started"));
         } else {
-          results.push(await this.runOne(file));
-          this.doneBytes += file.size;
+          const result = await this.runOne(file);
+          results.push(result);
+          if (result.reason === NO_HASH_TOOL) this.stop = { reason: NO_HASH_TOOL, refused: true };
+          this.doneBytes += result.bytesMoved;
           this.current = null;
           this.emit(true);
         }
@@ -605,7 +613,7 @@ export class SendJob {
     }
     const outcome: SendOutcome = {
       sendId: plan.sendId,
-      state: this.cancelRequested ? "cancelled" : "finished",
+      state: this.cancelRequested ? "cancelled" : this.stop?.refused ? "refused" : "finished",
       startedAt,
       finishedAt: base.now(),
       files: results,
@@ -618,7 +626,7 @@ export class SendJob {
       freeBefore: null,
       freeAfter: null,
       recordPath: this.opts.recordPath,
-      refusal: null,
+      refusal: this.stop?.refused ? { reason: this.stop.reason, fix: "use a phone that has sha256sum" } : null,
     };
     this.sink.result(outcome);
     return outcome;

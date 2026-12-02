@@ -40,6 +40,9 @@ export interface StreamInProcess {
 /** The reason every phone read gives when its deadline passes; the breaker counts on it. */
 export const PHONE_TIMEOUT_REASON = "the phone did not answer in time";
 
+/** The reason `sha256Phone` gives when the phone has no `sha256sum`. */
+export const NO_SHA256_REASON = "the phone has no sha256sum";
+
 /** Entries a listing shows; the rest are counted, not shown (R14.5). */
 export const LISTING_LIMIT = 500;
 
@@ -518,7 +521,7 @@ export class Adb {
       return { kind: "ok", sha256: digest[1].toLowerCase() };
     }
     if (res.code === 127 || /not found/i.test(res.stderr)) {
-      return { kind: "unreadable", reason: "the phone has no sha256sum" };
+      return { kind: "unreadable", reason: NO_SHA256_REASON };
     }
     if (/no such file/i.test(res.stderr)) return { kind: "missing" };
     return { kind: "unreadable", reason: `sha256sum exited ${res.code}` };
