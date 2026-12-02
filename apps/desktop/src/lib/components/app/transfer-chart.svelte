@@ -94,7 +94,7 @@
 				grid={{ x: false }}
 				legend={false}
 				motion="none"
-				padding={{ top: 4, right: 8, bottom: 4, left: 4 }}
+				padding={{ top: 4, right: 8, bottom: 4, left: 84 }}
 				annotations={firstVerifyAt === null
 					? []
 					: [{ type: 'line' as const, x: firstVerifyAt, label: 'first verify' }]}

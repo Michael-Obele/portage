@@ -39,7 +39,7 @@
 </script>
 
 <DataTable
-	class={cn('max-h-[55dvh]', className)}
+	class={cn('max-h-[calc(2rem+39px*8)]', className)}
 	columns={COLUMNS}
 	{rows}
 	rowKey={(row) => row.key}

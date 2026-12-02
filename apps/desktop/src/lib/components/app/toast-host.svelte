@@ -6,6 +6,7 @@
 	 * either place is gone from both.
 	 */
 	import { toast, type ExternalToast } from 'svelte-sonner';
+	import { page } from '$app/state';
 	import type { Notice } from '#lib/state/app.svelte.ts';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 
@@ -20,6 +21,9 @@
 		theme?: 'light' | 'dark' | 'system';
 		density?: 'comfortable' | 'compact';
 	} = $props();
+
+	// Transfer has no bottom action bar, and its table runs to the window bottom.
+	const position = $derived(page.url.pathname.startsWith('/transfer') ? 'top-right' : 'bottom-right');
 
 	// Not `$state`: this is a de-duplication ledger, not something to render, and
 	// making it reactive would re-run the effect that fills it.
@@ -50,7 +54,7 @@
 
 <Toaster
 	{theme}
-	position="bottom-right"
+	{position}
 	visibleToasts={3}
 	closeButton
 	richColors={false}
