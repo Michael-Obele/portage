@@ -3609,3 +3609,62 @@ describe("send flush outcome", () => {
     }
   });
 });
+
+describe("send partial cleanup", () => {
+  test("Feature: send-to-phone, Property 20: partials are never counted, and each one is removed or listed", async () => {
+    const { runFileSteps, cleanupPartial, leftoverPartials } = await import("../src/send/job.ts");
+    const { jobWorld, seededCases, TGT } = await import("./helpers.ts");
+    expect(cleanupPartial("/p", { kind: "ok" })).toEqual({ removed: true, leftover: null });
+    for (const call of [
+      { kind: "failed" as const, exitCode: 1, reason: "x" },
+      { kind: "timeout" as const, deadlineMs: 5 },
+      { kind: "refused" as const, reason: "x" },
+    ]) {
+      expect(cleanupPartial("/p", call)).toEqual({ removed: false, leftover: "/p" });
+    }
+
+    const cases: (() => Promise<void>)[] = [];
+    seededCases(20, 60, (rng) => {
+      const source = rng.pick(["drive", "phone"] as const);
+      const fail = rng.pick([
+        null,
+        ["write", { exitCode: 1 }],
+        ["partial-hash", "wrong-digest"],
+        ["partial-hash", "deadline"],
+        ["flush-1", { exitCode: 1 }],
+        ["rename", { exitCode: 1 }],
+      ] as const);
+      const removalFails = rng.bool();
+      cases.push(async () => {
+        const w = jobWorld();
+        try {
+          const stale = `${TGT}:/sdcard/Download/.portage-partial-zzzzzzzz-old.mp4.part`;
+          w.phone.set(stale, new Uint8Array(3));
+          if (fail) w.fake.setOutcome(fail[0], fail[1]);
+          if (removalFails) w.fake.setOutcome("remove-partial", "removal-failure");
+          const file = source === "drive" ? w.driveFile() : w.phoneFile();
+          const r = await runFileSteps(file, await w.ctx(source));
+          const removals = w.fake.calls.filter((c) => c.method === "remove-partial");
+          // A run removes only the partial it created, never a leftover from an earlier run.
+          for (const c of removals) expect(c.path).toBe(r.partialPath ?? c.path);
+          expect(w.phone.has(stale)).toBe(true);
+          if (!fail) {
+            expect(r.partialPath).toBeNull();
+            expect(r.partialRemoved).toBeNull();
+            return;
+          }
+          expect(r.partialRemoved).toBe(!removalFails);
+          if (removalFails) {
+            expect(leftoverPartials([r])).toEqual([r.partialPath as string]);
+          } else {
+            expect(leftoverPartials([r])).toEqual([]);
+            expect(w.partials()).toEqual([stale]);
+          }
+        } finally {
+          w.cleanup();
+        }
+      });
+    });
+    for (const run of cases) await run();
+  });
+});

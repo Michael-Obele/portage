@@ -484,7 +484,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: the flush outcome logic that `runFileSteps` calls after flush 1 and flush 2.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 18:"` passes.
-  - [~] 8.13 Write the Property 20 test (red)
+  - [x] 8.13 Write the Property 20 test (red)
     - Requirements: R10.8 to R10.12, R13.7. Design: EH-9. D7. Property 20.
     - Files: `test/units.test.ts` (describe `send partial cleanup`).
     - Test: `Feature: send-to-phone, Property 20: partials are never counted, and each one is removed or listed`. Partial names never count as files, skipped entries, or done entries. Each partial is removed on failure or cancel before the rename, or listed by path when its removal is not confirmed.
