@@ -4342,3 +4342,92 @@ describe("send archive writes", () => {
     for (const run of cases) await run();
   });
 });
+
+describe("send job start", () => {
+  async function rig(move = false) {
+    const { SendRecord } = await import("../src/send/record.ts");
+    const { TransferLock } = await import("../src/serve/transfer-lock.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const w = jobWorld({ move });
+    const recordPath = join(w.dir, "send.db");
+    const record = SendRecord.open(recordPath);
+    const lock = new TransferLock();
+    const sink = { run() {}, result() {}, notice() {} };
+    return { w, record, recordPath, lock, sink };
+  }
+  const rows = async (path: string, table: string) => {
+    const { Database } = await import("bun:sqlite");
+    const db = new Database(path, { readonly: true });
+    try {
+      return db.query(`SELECT * FROM ${table}`).all() as Record<string, unknown>[];
+    } finally {
+      db.close();
+    }
+  };
+
+  test("startSendJob refuses when a pull holds the lock, and names the holder", async () => {
+    const { startSendJob } = await import("../src/send/job.ts");
+    const { jobPlan } = await import("./helpers.ts");
+    const { w, record, recordPath, lock, sink } = await rig();
+    try {
+      const pull = lock.acquire("pull");
+      expect("refused" in pull).toBe(false);
+      const res = startSendJob(jobPlan([w.driveFile()]), { base: await w.ctx("drive"), lock, record, recordPath }, sink);
+      expect(res).toEqual({ refused: "a pull is running", fix: "wait for it to finish" });
+      expect(lock.holder()).toBe("pull");
+      expect(await rows(recordPath, "send_jobs")).toEqual([]);
+    } finally {
+      record.close();
+      w.cleanup();
+    }
+  });
+
+  test("startSendJob inserts the rows, runs in the background, and releases the lease in a finally", async () => {
+    const { startSendJob } = await import("../src/send/job.ts");
+    const { jobPlan } = await import("./helpers.ts");
+    const { w, record, recordPath, lock, sink } = await rig();
+    try {
+      const files = [w.driveFile("a.mp4", 256, 0x41, 1), w.driveFile("b.mp4", 256, 0x42, 2)];
+      let heldWhileRunning: string | null = null;
+      w.onEvent = (k) => {
+        if (k === "write") heldWhileRunning = lock.holder();
+      };
+      const handle = startSendJob(jobPlan(files), { base: await w.ctx("drive"), lock, record, recordPath }, sink);
+      if ("refused" in handle) throw new Error(handle.refused);
+      // Rows exist before the first file finishes, and the call returned without awaiting the job.
+      expect((await rows(recordPath, "send_jobs")).map((r) => r.state)).toEqual(["running"]);
+      expect((await rows(recordPath, "send_files")).length).toBe(2);
+      expect(lock.holder()).toBe("send");
+      const out = await handle.settled;
+      expect(heldWhileRunning as string | null).toBe("send");
+      expect(out.counts["verified-done"]).toBe(2);
+      expect(lock.holder()).toBeNull();
+      const [job] = await rows(recordPath, "send_jobs");
+      expect(job?.state).toBe("finished");
+      expect((await rows(recordPath, "send_files")).map((r) => r.state)).toEqual(["verified-done", "verified-done"]);
+    } finally {
+      record.close();
+      w.cleanup();
+    }
+  });
+
+  test("the lease is released when the job is cancelled, and cancel answers at once", async () => {
+    const { startSendJob } = await import("../src/send/job.ts");
+    const { jobPlan } = await import("./helpers.ts");
+    const { w, record, recordPath, lock, sink } = await rig();
+    try {
+      const files = [w.driveFile("a.mp4", 256, 0x41, 1), w.driveFile("b.mp4", 256, 0x42, 2)];
+      const handle = startSendJob(jobPlan(files), { base: await w.ctx("drive"), lock, record, recordPath }, sink);
+      if ("refused" in handle) throw new Error(handle.refused);
+      expect(handle.cancel().ok).toBe(true);
+      const out = await handle.settled;
+      expect(out.state).toBe("cancelled");
+      expect(lock.holder()).toBeNull();
+      expect((await rows(recordPath, "send_jobs"))[0]?.state).toBe("cancelled");
+      expect(handle.cancel().ok).toBe(false);
+    } finally {
+      record.close();
+      w.cleanup();
+    }
+  });
+});

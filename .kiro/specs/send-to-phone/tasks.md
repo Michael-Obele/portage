@@ -584,7 +584,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `assertNotArchive(path, archiveRoot)` runs before every write, rename, and remove in the job.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 7:"` passes.
-  - [~] 8.33 Write the startSendJob tests (red)
+  - [x] 8.33 Write the startSendJob tests (red)
     - Requirements: R5.7, R11.1, R13.12. Design: §3.3, §2.6. D21.
     - Files: `test/units.test.ts` (describe `send job start`).
     - Test: `startSendJob` refuses when a pull holds the lock, naming the holder. It inserts the job and file rows, runs in the background, and releases the lease in a `finally`.
