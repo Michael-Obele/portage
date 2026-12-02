@@ -549,7 +549,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send fake cases 6-10`).
     - Test: a cancel during a temporary-file relay (N8); a target write failure; a temporary file that cannot be removed; a source that disappears; a phone unplugged mid-file ("phone not attached", EH-6).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send fake cases 6-10"` fails, because the job does not handle these cases yet.
-  - [~] 8.26 Make job.ts pass fake cases 6 to 10
+  - [x] 8.26 Make job.ts pass fake cases 6 to 10
     - Requirements: R16.2, R5.8, R10.8. Design: §7.3, EH-6, EH-9, EH-20, EH-23.
     - Files: `src/send/job.ts`.
     - Build: the handling for each case.

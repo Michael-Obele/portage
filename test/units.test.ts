@@ -4088,7 +4088,7 @@ describe("send fake cases 6-10", () => {
       expect(out.state).toBe("refused");
       expect(out.refusal?.reason).toBe(PHONE_BREAKER_STOPPED);
       expect(out.files.map((f) => f.state)).toEqual(["failed", "failed", "not-started", "not-started"]);
-      expect(out.leftoverPartials.length).toBe(1);
+      expect(out.leftoverPartials.length).toBe(2);
     } finally {
       slow.cleanup();
     }

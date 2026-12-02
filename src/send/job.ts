@@ -88,6 +88,9 @@ export function nextPartialName(
   return `${PARTIAL_PREFIX}${randomChars()}-${basename}${PARTIAL_SUFFIX}`;
 }
 
+export const ARCHIVE_STOPPED =
+  "the archive drive could not be read, so the send stopped. Restart the engine after the drive answers again";
+
 export const PHONE_BREAKER_LIMIT = 3;
 export const PHONE_BREAKER_STOPPED = "phone could not be read: three calls in a row timed out";
 
@@ -164,6 +167,10 @@ export interface FileContext {
   randomChars?: () => string;
   onBytes: (total: number) => void;
   onPhase?: (phase: NonNullable<SendRunState["current"]>["phase"]) => void;
+  /** The adb state of a serial: "device" when ready (EH-6). */
+  attached?: (serial: string) => Promise<string>;
+  /** True once the archive breaker has tripped (EH-4). */
+  archiveStopped?: () => boolean;
   now: () => number;
 }
 
@@ -602,7 +609,7 @@ export class SendJob {
         } else {
           const result = await this.runOne(file);
           results.push(result);
-          if (result.reason === NO_HASH_TOOL) this.stop = { reason: NO_HASH_TOOL, refused: true };
+          this.stop = await this.stopAfter(result);
           this.doneBytes += result.bytesMoved;
           this.current = null;
           this.emit(true);
@@ -658,6 +665,25 @@ export class SendJob {
         meter: this.meter,
       }),
     );
+  }
+
+  /** Why the job must not start another file, or null (EH-2, EH-3, EH-4, EH-6). */
+  private async stopAfter(result: FileResult): Promise<SendJob["stop"]> {
+    const { base } = this;
+    if (result.reason === NO_HASH_TOOL) return { reason: NO_HASH_TOOL, refused: true };
+    if (!["verified-done", "replaced"].includes(result.state)) {
+      const serials = [base.targetSerial, ...(base.source.kind === "phone" ? [base.source.serial] : [])];
+      for (const serial of serials) {
+        const state = (await base.attached?.(serial)) ?? "device";
+        if (state === "device") continue;
+        const fix = state === "unauthorized" ? ": accept the USB debugging prompt on the phone" : "";
+        result.reason = `phone not attached (${state})${fix}`;
+        return { reason: result.reason, refused: false };
+      }
+    }
+    if (base.breaker.tripped) return { reason: PHONE_BREAKER_STOPPED, refused: true };
+    if (base.archiveStopped?.()) return { reason: ARCHIVE_STOPPED, refused: true };
+    return null;
   }
 
   /** A throw inside a file fails that file, never the job. */
