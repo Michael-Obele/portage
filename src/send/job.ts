@@ -479,6 +479,11 @@ async function writePartial(
   };
 }
 
+/** One file at a time per phone. The `jobs` setting and the link speed are not read in v1 (OI-3, R11.11). */
+export function effectiveInFlight(_requested: number, _linkMbps: number | null): 1 {
+  return 1;
+}
+
 export interface SendSink {
   run(state: SendRunState): void;
   result(outcome: SendOutcome): void;

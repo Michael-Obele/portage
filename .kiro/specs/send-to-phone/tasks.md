@@ -519,7 +519,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send concurrency`).
     - Test: `Feature: send-to-phone, Property 26: at most one file is in flight to a phone`. For any requested number, the effective number per phone is 1 (OI-3). An unread link speed also gives 1 and is reported as "not read" (R11.13).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 26:"` fails, because `effectiveInFlight` does not exist in `src/send/job.ts` yet.
-  - [~] 8.20 Build effectiveInFlight
+  - [x] 8.20 Build effectiveInFlight
     - Requirements: R11.10, R11.13. Design: §2.6. D4, OI-3. Notes N7 (R11.11 and R11.12 are not built).
     - Files: `src/send/job.ts`.
     - Build: `effectiveInFlight(requested, linkMbps)` returns 1. The `jobs` setting is not read in v1.
