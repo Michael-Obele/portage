@@ -429,7 +429,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send verification`).
     - Test: `Feature: send-to-phone, Property 15: a verified copy needs every comparison to match`. A file is verified exactly when every compared hash is present and equal. The copy command's exit status never changes the verdict.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 15:"` fails, because `verifyHashes` does not exist in `src/send/job.ts` yet.
-  - [~] 8.2 Build verifyHashes
+  - [x] 8.2 Build verifyHashes
     - Requirements: R8.14, R9.2 to R9.4. Design: §2.3 step 5. D5.
     - Files: `src/send/job.ts` (new).
     - Build: `verifyHashes(hashes)`, which returns verified only when every present hash equals the others.
@@ -439,7 +439,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send hash outcomes`).
     - Test: `Feature: send-to-phone, Property 16: a mismatch and an unreadable hash are reported as different things`. A timeout or missing reading gives "could not be read". A differing digest gives "content differs", with the first 12 characters of each hash. Neither writes the final path, and the partial is removed.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 16:"` fails, because `classifyHashOutcome` does not exist in `src/send/job.ts` yet.
-  - [~] 8.4 Build classifyHashOutcome
+  - [x] 8.4 Build classifyHashOutcome
     - Requirements: R9.5, R9.6. Design: EH-2, EH-27.
     - Files: `src/send/job.ts`.
     - Build: `classifyHashOutcome(source, target)` returns `content differs` or `could not be read`, with the messages of EH-2 and EH-27.
@@ -449,7 +449,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send partial names`).
     - Test: `Feature: send-to-phone, Property 19: partial names follow the pattern and never repeat`. A partial name starts with the Portage marker, ends in `.part`, never repeats across starts, and never equals a final name. It is `null` when the basename plus 31 bytes exceeds 255 (EH-22).
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 19:"` fails, because `nextPartialName` does not exist in `src/send/job.ts` yet.
-  - [~] 8.6 Build nextPartialName
+  - [x] 8.6 Build nextPartialName
     - Requirements: R10.2, R10.10. Design: §3.3, DD-4. D9 (no resume).
     - Files: `src/send/job.ts`.
     - Build: `nextPartialName(basename, randomChars)` returns `.portage-partial-<8>-<basename>.part`, or `null` when the length is over the limit.
@@ -459,7 +459,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send breakers`).
     - Test: `Feature: send-to-phone, Property 5: breakers trip on three deadlines in a row`. The phone breaker trips at the third consecutive deadline, and any other outcome resets the count. After a trip no call starts. The archive breaker uses durability's `breakerFor` (task 1.7) and stays tripped until restart.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 5:"` fails, because `PhoneBreaker` does not exist in `src/send/job.ts` yet.
-  - [~] 8.8 Build PhoneBreaker
+  - [x] 8.8 Build PhoneBreaker
     - Requirements: R5.9. Design: DD-2, AD-6. D25.
     - Files: `src/send/job.ts`.
     - Build: class `PhoneBreaker` per job. Archive calls keep using durability's breaker, so phone calls never touch it.

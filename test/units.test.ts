@@ -3361,7 +3361,7 @@ describe("send verification", () => {
       const hashes = Array.from({ length: rng.int(1, 4) }, () =>
         rng.pick([want, want, want, hex(rng.int(4, 6)), null]),
       );
-      const expected = hashes.every((h) => h === want);
+      const expected = hashes.every((h) => h !== null && h === hashes[0]);
       expect(verifyHashes(hashes)).toBe(expected);
       // The exit status of the copy command is not an input, so it cannot change the verdict.
       expect(verifyHashes(hashes)).toBe(verifyHashes([...hashes]));
@@ -3391,10 +3391,10 @@ describe("send hash outcomes", () => {
       const out = classifyHashOutcome(source, target);
       if (source.kind !== "ok" || target.kind !== "ok") {
         expect(out.kind).toBe("could not be read");
-        expect(out.reason).not.toContain("content differs");
+        if (out.kind !== "match") expect(out.reason).not.toContain("content differs");
       } else if (a !== b) {
         expect(out.kind).toBe("content differs");
-        expect(out.reason).toBe(`content differs: phone ${b.slice(0, 12)}, source ${a.slice(0, 12)}`);
+        if (out.kind !== "match") expect(out.reason).toBe(`content differs: phone ${b.slice(0, 12)}, source ${a.slice(0, 12)}`);
       } else {
         expect(out.kind).toBe("match");
       }

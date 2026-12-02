@@ -37,6 +37,9 @@ export interface StreamInProcess {
   kill(): void;
 }
 
+/** The reason every phone read gives when its deadline passes; the breaker counts on it. */
+export const PHONE_TIMEOUT_REASON = "the phone did not answer in time";
+
 /** Entries a listing shows; the rest are counted, not shown (R14.5). */
 export const LISTING_LIMIT = 500;
 
@@ -508,7 +511,7 @@ export class Adb {
       { timeoutMs, signal },
     );
     if (res.signal === "TIMEOUT" || res.code === 124) {
-      return { kind: "unreadable", reason: "the phone did not answer in time" };
+      return { kind: "unreadable", reason: PHONE_TIMEOUT_REASON };
     }
     const digest = /^([0-9a-f]{64})\b/i.exec(stripCR(res.stdout).trim());
     if (res.code === 0 && digest?.[1]) {
@@ -624,7 +627,7 @@ export class Adb {
       timeoutMs,
     });
     if (res.signal === "TIMEOUT" || res.code === 124) {
-      return { kind: "unreadable", reason: "the phone did not answer in time" };
+      return { kind: "unreadable", reason: PHONE_TIMEOUT_REASON };
     }
     const [word, size] = stripCR(res.stdout).trim().split(/\s+/);
     if (word === "file" && Number.isFinite(Number(size))) {
@@ -703,7 +706,7 @@ export function parseStrictListing(
   limit = LISTING_LIMIT,
 ): ListingResult<PhoneEntry> {
   if (exitCode === 124) {
-    return { kind: "unreadable", reason: "the phone did not answer in time" };
+    return { kind: "unreadable", reason: PHONE_TIMEOUT_REASON };
   }
   if (exitCode !== 0) {
     return { kind: "unreadable", reason: `find exited ${exitCode}` };
