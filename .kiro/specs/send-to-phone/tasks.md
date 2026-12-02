@@ -554,12 +554,12 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: the handling for each case.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send fake cases 6-10"` exits 0.
-  - [~] 8.27 Write the fixed cases 11 to 15 (red)
+  - [x] 8.27 Write the fixed cases 11 to 15 (red)
     - Requirements: R16.2, R7.10, R7.11, R8.9, R14.5. Design: §7.3 U-FAKE-11 to U-FAKE-15. EH-1, EH-21, EH-22, D23.
     - Files: `test/units.test.ts` (describe `send fake cases 11-15`).
     - Test: names with spaces, quotes, brackets, and non-ASCII letters; two names that differ only in case; a skipped file in a move; a replace whose new file fails verification, which leaves the old file in place (D23); a folder listing that times out.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send fake cases 11-15"` fails, because the job does not handle these cases yet.
-  - [~] 8.28 Make job.ts pass fake cases 11 to 15
+  - [x] 8.28 Make job.ts pass fake cases 11 to 15
     - Requirements: R16.2, R7.11. Design: §7.3, D23, EH-1, EH-21.
     - Files: `src/send/job.ts`.
     - Build: the handling for each case. If a rule in `src/send/plan.ts` is wrong, record it in a new task and do not edit `plan.ts` here.

@@ -4094,3 +4094,126 @@ describe("send fake cases 6-10", () => {
     }
   });
 });
+
+describe("send fake cases 11-15", () => {
+  const sink = () => ({ run() {}, result() {}, notice() {} });
+
+  test("11: names with spaces, quotes, brackets, and non-ASCII letters are sent as they are", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld, TGT } = await import("./helpers.ts");
+    const { Adb } = await import("../src/device/adb.ts");
+    const { quoteShellArg } = await import("../src/util/spawn.ts");
+    for (const name of [`it's [a] "b" é 日本.mp4`, "a b  c.mp4", "$(x) `y`;.mp4"]) {
+      const w = jobWorld();
+      try {
+        const file = w.driveFile(name);
+        const r = await runFileSteps(file, await w.ctx("drive"));
+        expect(r.state).toBe("verified-done");
+        expect(w.phone.has(`${TGT}:/sdcard/Download/${name}`)).toBe(true);
+        expect(w.phone.has(`${TGT}:${r.partialPath}`)).toBe(false);
+        expect(w.fake.calls.find((c) => c.method === "rename")?.path).toBe(`/sdcard/Download/${name}`);
+      } finally {
+        w.cleanup();
+      }
+      // The real adapter quotes the exact name into the shell command.
+      const seen: string[][] = [];
+      const adb = new Adb("adb", async (cmd) => {
+        seen.push(cmd);
+        return { code: 0, stdout: "", stderr: "", durationMs: 0 };
+      });
+      await adb.renameOver("S", `/sdcard/.p-${name}.part`, `/sdcard/${name}`, false, 1000);
+      expect(seen[0]?.at(-1)).toBe(`mv -n ${quoteShellArg(`/sdcard/.p-${name}.part`)} ${quoteShellArg(`/sdcard/${name}`)}`);
+    }
+  });
+
+  test("12: two names that differ only in case are both refused, and the job sends neither", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { nameVerdict } = await import("../src/send/plan.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const verdicts = nameVerdict(["Trip.mp4", "trip.mp4", "other.mp4"]);
+    expect(verdicts.map((v) => v.action)).toEqual(["refuse", "refuse", "keep"]);
+    const w = jobWorld();
+    try {
+      const files = [w.driveFile("Trip.mp4", 64, 0x41, 1), w.driveFile("trip.mp4", 64, 0x42, 2)];
+      for (const f of files) {
+        f.verdict = "refuse";
+        f.reason = "differs from another name only in case";
+      }
+      const out = await new SendJob(jobPlan(files), await w.ctx("drive"), sink(), { recordPath: "/r.db" }).run();
+      expect(out.files.map((f) => f.state)).toEqual(["refused", "refused"]);
+      expect(w.events).toEqual([]);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("13: a skipped file in a move is never touched, and its source stays", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan, SRC } = await import("./helpers.ts");
+    const w = jobWorld({ move: true });
+    try {
+      const copy = w.phoneFile("a.mp4", 256, 0x41, 1);
+      const skipped = w.phoneFile("b.mp4", 256, 0x42, 2);
+      skipped.verdict = "skip-already-there";
+      const out = await new SendJob(jobPlan([copy, skipped], { move: true }), await w.ctx("phone"), sink(), {
+        recordPath: "/r.db",
+      }).run();
+      expect(out.files[1]?.state).toBe("skipped-already-there");
+      expect(w.phone.has(`${SRC}:${skipped.sourcePath}`)).toBe(true);
+      expect(w.fake.calls.filter((c) => c.path === skipped.sourcePath || c.path === skipped.targetPath)).toEqual([]);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("14: a replace whose new file fails verification leaves the old file in place", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld, TGT } = await import("./helpers.ts");
+    const old = new Uint8Array(100).fill(0x99);
+    const bad = jobWorld();
+    try {
+      const file = bad.driveFile();
+      file.verdict = "replace";
+      file.replaces = { oldSize: 100, oldSha256: "0".repeat(64) };
+      bad.phone.set(`${TGT}:${file.targetPath}`, old);
+      bad.fake.setOutcome("partial-hash", "wrong-digest");
+      const r = await runFileSteps(file, await bad.ctx("drive"));
+      expect(r.state).toBe("failed");
+      expect(bad.finalBytes(file)).toEqual(old);
+      expect(bad.events).not.toContain("rename");
+      expect(r.replacedOld).toEqual({ size: 100, sha256: "0".repeat(64) });
+    } finally {
+      bad.cleanup();
+    }
+    const good = jobWorld();
+    try {
+      const file = good.driveFile();
+      file.verdict = "replace";
+      good.phone.set(`${TGT}:${file.targetPath}`, old);
+      const r = await runFileSteps(file, await good.ctx("drive"));
+      expect(r.state).toBe("replaced");
+      expect(good.fake.calls.find((c) => c.method === "rename")?.args[1]).toBe("true");
+      expect(good.finalBytes(file)).toEqual(new Uint8Array(file.size).fill(0x41));
+    } finally {
+      good.cleanup();
+    }
+  });
+
+  test("15: a folder check that times out is could not be read on the target, and nothing is written", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      w.fake.setOutcome("stat", "deadline");
+      const file = w.driveFile();
+      file.foldersToCreate = ["/sdcard/Download/Trip"];
+      const r = await runFileSteps(file, await w.ctx("drive"));
+      expect(r.state).toBe("could-not-read-target");
+      expect(r.reason).toBe("could not be read on the target: the phone did not answer in time");
+      expect(w.events).not.toContain("write");
+      expect(w.events).not.toContain("mkdir");
+    } finally {
+      w.cleanup();
+    }
+  });
+});
