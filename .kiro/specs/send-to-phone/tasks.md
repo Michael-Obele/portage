@@ -424,7 +424,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 21:"` exits 0 and `bun run test` exits 0. The relay chosen equals the S1 record's verdict.
 
 - [ ] 8. Phase 8: job, per-file order, verification, breakers, cancel, and move (R5.9, R6.7, R6.10, R8.9 to R8.14, R9, R10, R11, R13.2, R13.3, R13.4; design §2.3, §2.6, §3.3, §4.2)
-  - [~] 8.1 Write the Property 15 test (red)
+  - [x] 8.1 Write the Property 15 test (red)
     - Requirements: R8.14, R9.2, R9.3, R9.4. Design: §2.3 step 5. D5. Property 15.
     - Files: `test/units.test.ts` (describe `send verification`).
     - Test: `Feature: send-to-phone, Property 15: a verified copy needs every comparison to match`. A file is verified exactly when every compared hash is present and equal. The copy command's exit status never changes the verdict.
@@ -434,7 +434,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts` (new).
     - Build: `verifyHashes(hashes)`, which returns verified only when every present hash equals the others.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 15:"` passes.
-  - [~] 8.3 Write the Property 16 test (red)
+  - [x] 8.3 Write the Property 16 test (red)
     - Requirements: R9.5, R9.6. Design: EH-2, EH-27. D18. Property 16.
     - Files: `test/units.test.ts` (describe `send hash outcomes`).
     - Test: `Feature: send-to-phone, Property 16: a mismatch and an unreadable hash are reported as different things`. A timeout or missing reading gives "could not be read". A differing digest gives "content differs", with the first 12 characters of each hash. Neither writes the final path, and the partial is removed.
@@ -444,7 +444,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `classifyHashOutcome(source, target)` returns `content differs` or `could not be read`, with the messages of EH-2 and EH-27.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 16:"` passes.
-  - [~] 8.5 Write the Property 19 test (red)
+  - [x] 8.5 Write the Property 19 test (red)
     - Requirements: R10.2, R10.10. Design: §3.3, DD-4, SD-4. D7, D9. Property 19.
     - Files: `test/units.test.ts` (describe `send partial names`).
     - Test: `Feature: send-to-phone, Property 19: partial names follow the pattern and never repeat`. A partial name starts with the Portage marker, ends in `.part`, never repeats across starts, and never equals a final name. It is `null` when the basename plus 31 bytes exceeds 255 (EH-22).
@@ -454,7 +454,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `nextPartialName(basename, randomChars)` returns `.portage-partial-<8>-<basename>.part`, or `null` when the length is over the limit.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 19:"` passes.
-  - [~] 8.7 Write the Property 5 test (red)
+  - [x] 8.7 Write the Property 5 test (red)
     - Requirements: R5.9, R6.10. Design: §2.1 DD-2, EH-3, EH-4. D25. Property 5.
     - Files: `test/units.test.ts` (describe `send breakers`).
     - Test: `Feature: send-to-phone, Property 5: breakers trip on three deadlines in a row`. The phone breaker trips at the third consecutive deadline, and any other outcome resets the count. After a trip no call starts. The archive breaker uses durability's `breakerFor` (task 1.7) and stays tripped until restart.

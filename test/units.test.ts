@@ -3350,3 +3350,135 @@ describe("send temp file relay", () => {
     }
   });
 });
+
+describe("send verification", () => {
+  test("Feature: send-to-phone, Property 15: a verified copy needs every comparison to match", async () => {
+    const { verifyHashes } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const hex = (n: number) => String(n).padStart(64, "0");
+    seededCases(15, 150, (rng) => {
+      const want = hex(rng.int(1, 3));
+      const hashes = Array.from({ length: rng.int(1, 4) }, () =>
+        rng.pick([want, want, want, hex(rng.int(4, 6)), null]),
+      );
+      const expected = hashes.every((h) => h === want);
+      expect(verifyHashes(hashes)).toBe(expected);
+      // The exit status of the copy command is not an input, so it cannot change the verdict.
+      expect(verifyHashes(hashes)).toBe(verifyHashes([...hashes]));
+    });
+    expect(verifyHashes([])).toBe(false);
+  });
+});
+
+describe("send hash outcomes", () => {
+  test("Feature: send-to-phone, Property 16: a mismatch and an unreadable hash are reported as different things", async () => {
+    const { classifyHashOutcome } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const digest = (rng: { int(a: number, b: number): number }) =>
+      Array.from({ length: 64 }, () => "0123456789abcdef"[rng.int(0, 15)]).join("");
+    seededCases(16, 150, (rng) => {
+      const a = digest(rng);
+      const b = rng.bool() ? a : digest(rng);
+      const pick = (sha: string) =>
+        rng.pick([
+          { kind: "ok" as const, sha256: sha },
+          { kind: "ok" as const, sha256: sha },
+          { kind: "unreadable" as const, reason: "the phone did not answer in time" },
+          { kind: "missing" as const },
+        ]);
+      const source = pick(a);
+      const target = pick(b);
+      const out = classifyHashOutcome(source, target);
+      if (source.kind !== "ok" || target.kind !== "ok") {
+        expect(out.kind).toBe("could not be read");
+        expect(out.reason).not.toContain("content differs");
+      } else if (a !== b) {
+        expect(out.kind).toBe("content differs");
+        expect(out.reason).toBe(`content differs: phone ${b.slice(0, 12)}, source ${a.slice(0, 12)}`);
+      } else {
+        expect(out.kind).toBe("match");
+      }
+    });
+  });
+});
+
+describe("send partial names", () => {
+  test("Feature: send-to-phone, Property 19: partial names follow the pattern and never repeat", async () => {
+    const { nextPartialName } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const issued = new Set<string>();
+    seededCases(19, 200, (rng) => {
+      const base = rng.text("ab c.é[]'\"-_", 260);
+      const fill = rng.text("abcdefghij0123456789", 8).padEnd(8, "x");
+      const name = nextPartialName(base, () => fill);
+      const bytes = new TextEncoder().encode(base).length;
+      if (bytes + 31 > 255) {
+        expect(name).toBeNull();
+        return;
+      }
+      expect(name).toBe(`.portage-partial-${fill}-${base}.part`);
+      expect(name).not.toBe(base);
+      expect(name?.startsWith(".portage-partial-")).toBe(true);
+      expect(name?.endsWith(".part")).toBe(true);
+    });
+    // Two starts never issue the same name: the default source of characters differs per call.
+    for (let i = 0; i < 50; i++) {
+      const name = nextPartialName("a.mp4", () => crypto.randomUUID().replace(/-/g, "").slice(0, 8));
+      expect(issued.has(name as string)).toBe(false);
+      issued.add(name as string);
+    }
+    expect(nextPartialName("x".repeat(224), () => "abcdefgh")).not.toBeNull();
+    expect(nextPartialName("x".repeat(225), () => "abcdefgh")).toBeNull();
+  });
+});
+
+describe("send breakers", () => {
+  test("Feature: send-to-phone, Property 5: breakers trip on three deadlines in a row", async () => {
+    const { PhoneBreaker } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    seededCases(5, 150, (rng) => {
+      const breaker = new PhoneBreaker();
+      let streak = 0;
+      let tripped = false;
+      for (let i = 0; i < rng.int(1, 14); i++) {
+        const timeout = rng.pick([true, true, false]);
+        expect(breaker.allows()).toBe(!tripped);
+        if (tripped) break;
+        breaker.note(timeout ? "timeout" : "other");
+        streak = timeout ? streak + 1 : 0;
+        tripped = streak >= 3;
+        expect(breaker.tripped).toBe(tripped);
+      }
+    });
+  });
+
+  test("Property 5: a tripped phone breaker starts no call, and run books each answer", async () => {
+    const { PhoneBreaker } = await import("../src/send/job.ts");
+    const breaker = new PhoneBreaker();
+    let calls = 0;
+    const timeout = async () => {
+      calls += 1;
+      return { kind: "timeout" as const, deadlineMs: 5 };
+    };
+    for (let i = 0; i < 3; i++) await breaker.run(timeout);
+    expect(breaker.tripped).toBe(true);
+    const after = await breaker.run(timeout);
+    expect(calls).toBe(3);
+    expect(after.kind).toBe("refused");
+  });
+
+  test("Property 5: the archive breaker is durability's, trips on three deadlines, and stays tripped", async () => {
+    const { breakerFor, probe, resetDriveState } = await import("../src/util/probe.ts");
+    const root = "/mnt/send-breaker-test";
+    resetDriveState(root);
+    try {
+      for (let i = 0; i < 3; i++) await probe(root, "stat", () => new Promise(() => {}), 5);
+      expect(breakerFor(root).tripped).toBe(true);
+      const again = await probe(root, "stat", async () => 1, 50);
+      expect(again.kind).toBe("unreadable");
+      expect(breakerFor(root).tripped).toBe(true);
+    } finally {
+      resetDriveState(root);
+    }
+  });
+});
