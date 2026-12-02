@@ -3712,3 +3712,67 @@ describe("send partition", () => {
     expect(() => countOutcomes([{ state: undefined as never }])).toThrow(/no final state/);
   });
 });
+
+describe("send cancel", () => {
+  const sink = () => ({
+    run() {},
+    result() {},
+    notice() {},
+  });
+
+  test("Feature: send-to-phone, Property 25: a cancel stops the next file and finishes or removes the current one", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan, seededCases, SRC } = await import("./helpers.ts");
+    const cases: (() => Promise<void>)[] = [];
+    seededCases(25, 60, (rng) => {
+      const move = rng.bool();
+      const at = rng.pick(["expected-hash", "write", "partial-hash", "flush-1", "rename", "flush-2"] as const);
+      const nth = rng.int(1, 3);
+      cases.push(async () => {
+        const w = jobWorld({ move });
+        try {
+          const kind = move ? "phone" : "drive";
+          const files = [1, 2, 3].map((i) =>
+            move ? w.phoneFile(`f${i}.mp4`, 2048, 0x40 + i, i) : w.driveFile(`f${i}.mp4`, 2048, 0x40 + i, i),
+          );
+          const job = new SendJob(jobPlan(files, { move }), await w.ctx(kind), sink(), { recordPath: "/r.db" });
+          let seen = 0;
+          let answered: { ok: boolean } | null = null;
+          let finishedWhenAnswered: boolean | null = null;
+          w.onEvent = (k) => {
+            if (k === at && ++seen === nth) {
+              answered = job.cancel();
+              finishedWhenAnswered = job.finished;
+            }
+          };
+          const outcome = await job.run();
+          expect(answered).not.toBeNull();
+          expect(finishedWhenAnswered).toBe(false);
+          const states = outcome.files.map((f) => f.state);
+          const cut = nth - 1;
+          // Files after the one in progress never start, and none is left without a state.
+          expect(states.slice(cut + 1)).toEqual(states.slice(cut + 1).map(() => "not-started"));
+          expect(w.events.filter((e) => e === "expected-hash").length).toBeLessThanOrEqual(nth);
+          const current = outcome.files[cut];
+          if (["expected-hash", "write", "partial-hash", "flush-1"].includes(at)) {
+            expect(current?.state).toBe("cancelled");
+            expect(w.finalBytes(files[cut] as never)).toBeUndefined();
+            expect(w.partials()).toEqual([]);
+          } else {
+            // The rename already happened or was running: flush 2 still runs and decides.
+            expect(w.events.filter((e) => e === "flush-2").length).toBe(nth);
+            expect(w.finalBytes(files[cut] as never)).toBeDefined();
+            expect(current?.state).toBe(move ? "copied-source-kept" : "verified-done");
+          }
+          // No source is removed unless its copy was verified in this send, and never after a cancel.
+          expect(w.events).not.toContain("remove-source");
+          for (const f of files) expect(w.phone.has(`${SRC}:${f.sourcePath}`) || !move).toBe(true);
+          expect(outcome.state).toBe("cancelled");
+        } finally {
+          w.cleanup();
+        }
+      });
+    });
+    for (const run of cases) await run();
+  });
+});

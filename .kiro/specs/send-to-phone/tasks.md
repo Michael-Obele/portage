@@ -504,7 +504,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `countOutcomes(files)` returns one count per final state, and it throws when a file has no final state.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 1:"` passes.
-  - [~] 8.17 Write the Property 25 and U-CANCEL tests (red)
+  - [x] 8.17 Write the Property 25 and U-CANCEL tests (red)
     - Requirements: R11.2 to R11.6. Design: §2.6, EH-20. D10, D22. Property 25.
     - Files: `test/units.test.ts` (describe `send cancel`).
     - Test: `Feature: send-to-phone, Property 25: a cancel stops the next file and finishes or removes the current one`. No file starts after a cancel. A rename that already happened gets its second flush. A partial that was not renamed is removed. No source is removed unless its copy was verified in this send. The cancel answer returns before the file in progress ends.

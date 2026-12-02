@@ -14,7 +14,7 @@ import { Journal } from "../src/index/journal.ts";
 import type { DeviceInfo } from "../src/device/adb.ts";
 import { PHONE_TIMEOUT_REASON } from "../src/device/adb.ts";
 import type { FileContext } from "../src/send/job.ts";
-import type { PhoneCall, PlanFile } from "../src/send/types.ts";
+import type { PhoneCall, PlanFile, SendPlan } from "../src/send/types.ts";
 import { deviceId } from "../src/device/adb.ts";
 import type { DestinationProbe } from "../src/index/recovery.ts";
 import { diskSpaceAsync } from "../src/util/fs.ts";
@@ -438,4 +438,28 @@ export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean;
     },
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   });
+}
+
+/** A plan around `files`, with only the fields the job reads filled in meaningfully. */
+export function jobPlan(files: PlanFile[], over: { move?: boolean; sendId?: string } = {}): SendPlan {
+  const run = files.filter((f) => f.verdict === "copy" || f.verdict === "replace");
+  return {
+    sendId: over.sendId ?? "send-1",
+    kind: over.move ? "phone-to-phone" : "drive-to-phone",
+    createdAt: 0,
+    expiresAt: 600_000,
+    source: { kind: over.move ? "phone" : "drive", label: "src", folder: "/src", deviceId: null, walker: "scanner" },
+    target: { deviceId: TGT, model: "Pixel", folder: "/sdcard/Download", freeBytes: null, totalBytes: null, headroomBytes: null },
+    files,
+    counts: { sourceFiles: files.length, toCopy: run.length, skipped: files.length - run.length, refused: 0, notReadable: 0 },
+    bytesToWrite: run.reduce((n, f) => n + f.size, 0),
+    bytesSkipped: 0,
+    moveIncluded: over.move ?? false,
+    replaceIncluded: false,
+    confirmWord: over.move ? "move" : "copy",
+    linkSpeed: "not read",
+    leftoverPartials: [],
+    folderCreates: [],
+    warnings: [],
+  };
 }
