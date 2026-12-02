@@ -4217,3 +4217,63 @@ describe("send fake cases 11-15", () => {
     }
   });
 });
+
+describe("send move", () => {
+  test("Feature: send-to-phone, Property 23: a move removes a source only after a verified copy in the same send", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld, seededCases, SRC } = await import("./helpers.ts");
+    const cases: (() => Promise<void>)[] = [];
+    seededCases(23, 120, (rng) => {
+      const move = rng.pick([true, true, true, false]);
+      const fail = rng.pick([
+        null,
+        null,
+        ["partial-hash", "wrong-digest"],
+        ["flush-1", { exitCode: 1 }],
+        ["rename", { exitCode: 1 }],
+        ["flush-2", { exitCode: 1 }],
+        ["final-hash", "wrong-digest"],
+        ["final-hash", "deadline"],
+        ["source-hash", "wrong-digest"],
+        ["source-hash", "deadline"],
+        ["remove-source", "removal-failure"],
+      ] as const);
+      cases.push(async () => {
+        const w = jobWorld({ move });
+        try {
+          if (fail) w.fake.setOutcome(fail[0], fail[1]);
+          const file = w.phoneFile();
+          const r = await runFileSteps(file, await w.ctx("phone"));
+          const removed = !w.phone.has(`${SRC}:${file.sourcePath}`);
+          const allGood = fail === null;
+          expect(removed).toBe(move && allGood);
+          // A removal is tried only after every check passed; a failed removal keeps the source.
+          expect(w.events.includes("remove-source")).toBe(move && (allGood || fail?.[0] === "remove-source"));
+          if (!move) {
+            for (const k of ["final-hash", "source-hash", "remove-source"]) expect(w.events).not.toContain(k);
+          }
+          if (move && fail && ["final-hash", "source-hash", "remove-source"].includes(fail[0])) {
+            expect(r.state).toBe("copied-source-kept");
+            expect(r.reason).toStartWith("copied, source kept: ");
+          }
+          if (move && fail?.[0] === "flush-2") {
+            expect(r.state).toBe("in-place-not-confirmed");
+            expect(w.events).not.toContain("final-hash");
+          }
+          if (move && fail && ["partial-hash", "flush-1", "rename"].includes(fail[0])) {
+            expect(r.state).toBe("failed");
+            expect(w.events).not.toContain("remove-source");
+          }
+          if (move && allGood) {
+            expect(r.state).toBe("verified-done");
+            expect(r.finalSha256Fresh).toBe(r.expectedSha256);
+            expect(r.sourceSha256Fresh).toBe(r.expectedSha256);
+          }
+        } finally {
+          w.cleanup();
+        }
+      });
+    });
+    for (const run of cases) await run();
+  });
+});

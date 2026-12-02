@@ -564,7 +564,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: the handling for each case. If a rule in `src/send/plan.ts` is wrong, record it in a new task and do not edit `plan.ts` here.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send fake cases 11-15"` exits 0.
-  - [~] 8.29 Write the Property 23 test (red)
+  - [x] 8.29 Write the Property 23 test (red)
     - Requirements: R8.9, R8.11, R8.12. Design: §2.3 steps 10 and 11. D22. EH-11. Property 23.
     - Files: `test/units.test.ts` (describe `send move`).
     - Test: `Feature: send-to-phone, Property 23: a move removes a source only after a verified copy in the same send`. The source is removed only when the copy was verified in this send, the final path was flushed and renamed, both fresh hashes equal the expected hash, and the owner confirmed the move. A failed removal gives "copied, source kept". With move not chosen, no removal call is made on any phone.
