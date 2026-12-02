@@ -474,7 +474,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `runFileSteps(file, ctx)`, steps 1 to 9 of §2.3. Phone sources use the relay chosen in task 6.4. Drive sources use `push -Z`. The move steps are added in task 8.30.
     - Done when: the copy examples of `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 17:"` pass. Its move examples stay red until task 8.30.
-  - [~] 8.11 Write the Property 18 test (red)
+  - [x] 8.11 Write the Property 18 test (red)
     - Requirements: R10.6, R10.7. Design: EH-7, EH-8, §2.3 steps 6 to 9. D17. Property 18.
     - Files: `test/units.test.ts` (describe `send flush outcome`).
     - Test: `Feature: send-to-phone, Property 18: a file is done only after verification and both flushes`. A failed or timed-out flush 1 fails the file and removes the partial. A failed flush 2, after the rename, gives "in place, not confirmed flushed". Only verification plus both flushes gives done.

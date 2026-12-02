@@ -3562,3 +3562,50 @@ describe("send file order", () => {
     }
   });
 });
+
+describe("send flush outcome", () => {
+  test("Feature: send-to-phone, Property 18: a file is done only after verification and both flushes", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const flush = { ok: "ok", failed: { exitCode: 1 }, timeout: "deadline" } as const;
+    for (const verify of ["ok", "wrong"] as const) {
+      for (const f1 of ["ok", "failed", "timeout"] as const) {
+        for (const f2 of ["ok", "failed", "timeout"] as const) {
+          const w = jobWorld();
+          try {
+            if (verify === "wrong") w.fake.setOutcome("partial-hash", "wrong-digest");
+            w.fake.setOutcome("flush-1", flush[f1]);
+            w.fake.setOutcome("flush-2", flush[f2]);
+            const file = w.driveFile();
+            const r = await runFileSteps(file, await w.ctx("drive"));
+            const label = `${verify}/${f1}/${f2}`;
+            const done = verify === "ok" && f1 === "ok" && f2 === "ok";
+            expect([label, r.state === "verified-done"]).toEqual([label, done]);
+            if (verify === "wrong") {
+              expect(w.events).not.toContain("flush-1");
+              expect(w.events).toContain("remove-partial");
+            } else if (f1 !== "ok") {
+              expect(r.state).toBe("failed");
+              expect(r.reason).toBe(
+                f1 === "failed" ? "flush before the rename failed" : "flush before the rename timed out",
+              );
+              expect(r.flushFirst).toBe(f1 === "failed" ? "failed" : "timeout");
+              expect(w.events).not.toContain("rename");
+              expect(w.events).toContain("remove-partial");
+              expect(w.finalBytes(file)).toBeUndefined();
+            } else if (f2 !== "ok") {
+              expect(r.state).toBe("in-place-not-confirmed");
+              expect(r.reason).toBe("in place, not confirmed flushed");
+              expect(r.flushSecond).toBe(f2 === "failed" ? "failed" : "timeout");
+              expect(r.flushOutcome).toBe("not-flushed");
+              expect(w.finalBytes(file)).toBeDefined();
+              expect(w.events).not.toContain("remove-partial");
+            }
+          } finally {
+            w.cleanup();
+          }
+        }
+      }
+    }
+  });
+});
