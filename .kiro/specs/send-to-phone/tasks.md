@@ -494,7 +494,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `cleanupPartial(path, removeResult)`. It removes only the run's own partial and lists the path when removal is not confirmed.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 20:"` passes.
-  - [~] 8.15 Write the Property 1 test (red)
+  - [x] 8.15 Write the Property 1 test (red)
     - Requirements: R13.2, R13.4, R11.8. Design: §4.1, §4.2. D13. Property 1.
     - Files: `test/units.test.ts` (describe `send partition`).
     - Test: `Feature: send-to-phone, Property 1: plans and results partition their files`. The four plan counts add up to the source count. Each planned file has exactly one final state, and the state counts add up to the planned file count.

@@ -3668,3 +3668,47 @@ describe("send partial cleanup", () => {
     for (const run of cases) await run();
   });
 });
+
+describe("send partition", () => {
+  test("Feature: send-to-phone, Property 1: plans and results partition their files", async () => {
+    const { countOutcomes, stateForVerdict } = await import("../src/send/job.ts");
+    const { seededCases } = await import("./helpers.ts");
+    const verdicts = [
+      "copy",
+      "replace",
+      "skip-already-there",
+      "skip-different-file",
+      "skip-zero-bytes",
+      "refuse",
+      "could-not-read-source",
+      "could-not-read-target",
+      "missing-since-plan",
+    ] as const;
+    const states = [
+      "verified-done",
+      "replaced",
+      "skipped-already-there",
+      "skipped-different-file",
+      "refused",
+      "could-not-read-source",
+      "could-not-read-target",
+      "missing-since-plan",
+      "failed",
+      "cancelled",
+      "not-started",
+      "copied-source-kept",
+      "in-place-not-confirmed",
+    ] as const;
+    seededCases(1, 150, (rng) => {
+      const n = rng.int(0, 30);
+      // Every verdict has exactly one starting state, so a file is never lost or counted twice.
+      for (const v of verdicts) expect(states).toContain(stateForVerdict(v));
+      const files = Array.from({ length: n }, () => ({ state: rng.pick(states) }));
+      const counts = countOutcomes(files);
+      expect(Object.keys(counts).sort()).toEqual([...states].sort());
+      expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(n);
+      for (const s of states) expect(counts[s]).toBe(files.filter((f) => f.state === s).length);
+    });
+    expect(() => countOutcomes([{ state: undefined as never }])).toThrow(/no final state/);
+  });
+});
