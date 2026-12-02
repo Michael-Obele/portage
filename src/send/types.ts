@@ -177,3 +177,54 @@ export type ListingResult<T> =
     }
   | { kind: "unreadable"; reason: string }
   | { kind: "missing" };
+
+export interface SendRunState {
+  sendId: string;
+  state: "running" | "cancelling";
+  current: {
+    rowId: number;
+    path: string;
+    phase:
+      | "hash-source"
+      | "write"
+      | "hash-target"
+      | "flush-1"
+      | "rename"
+      | "flush-2"
+      | "hash-final"
+      | "remove-source"
+      | "stalled";
+    relay: "push" | "stream" | "temp-file";
+    bytesDone: number;
+    bytesTotal: number;
+    stalledSeconds: number | null;
+  } | null;
+  filesDone: number;
+  filesTotal: number;
+  failed: number;
+  skipped: number;
+  refused: number;
+  notReadable: number;
+  cancelled: number;
+  bytesDone: number;
+  bytesTotal: number;
+  instantBps: number | null;
+  averageBps: number | null;
+  timeLeftSeconds: number | null;
+}
+
+export interface SendOutcome {
+  sendId: string;
+  state: JobState;
+  startedAt: number;
+  finishedAt: number;
+  files: FileResult[];
+  counts: Record<FinalState, number>;
+  folderCreates: string[];
+  leftoverPartials: string[];
+  hostTempRemaining: string[];
+  freeBefore: number | null;
+  freeAfter: number | null;
+  recordPath: string;
+  refusal: { reason: string; fix: string } | null;
+}

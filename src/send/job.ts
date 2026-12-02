@@ -24,6 +24,9 @@ import type {
   PhoneHash,
   PlanFile,
   PlanVerdict,
+  SendOutcome,
+  SendPlan,
+  SendRunState,
 } from "./types.ts";
 
 /** True when every hash was read and all are the same (R9.2 to R9.4). Exit codes are not an input. */
@@ -281,9 +284,12 @@ export function judgeFlush(
 export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<FileResult> {
   const r = blank(file);
   r.startedAt = ctx.now();
+  let renamed = false;
   const end = (state: FinalState, reason: string | null): FileResult => {
-    r.state = state;
-    r.reason = reason;
+    // Before the rename every stop after a cancel is a cancel, whatever the killed call reported (R11.3).
+    const cancelled = !renamed && ctx.signal.aborted;
+    r.state = cancelled ? "cancelled" : state;
+    r.reason = cancelled && reason !== "cancelled during a relay" ? "cancelled before the rename" : reason;
     r.finishedAt = ctx.now();
     return r;
   };
@@ -337,12 +343,19 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
     r.partialRemoved = cleanupPartial(partial, gone).removed;
   };
 
+  if (ctx.signal.aborted) return end("cancelled", null);
+
   // 4. Write the partial.
   r.partialPath = partial;
   const wrote = await writePartial(file, partial, name, ctx, r);
   if (wrote !== null) {
     await removePartial();
     return end(wrote.state, wrote.reason);
+  }
+
+  if (ctx.signal.aborted) {
+    await removePartial();
+    return end("cancelled", null);
   }
 
   // 5. Hash the partial on the target, before any flush (DD-5).
@@ -363,6 +376,11 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
     return end("failed", "content differs: the bytes that passed the host differ from the source");
   }
 
+  if (ctx.signal.aborted) {
+    await removePartial();
+    return end("cancelled", null);
+  }
+
   // 6. Flush 1.
   const first = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline, ctx.signal));
   const flushed = judgeFlush(1, first);
@@ -370,6 +388,11 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   if (!flushed.ok) {
     await removePartial();
     return end("failed", flushed.reason);
+  }
+
+  if (ctx.signal.aborted) {
+    await removePartial();
+    return end("cancelled", null);
   }
 
   // 7. Rename, then the adapter's own check.
@@ -381,8 +404,9 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
     return end("failed", describeCall(moved, "the rename"));
   }
   r.partialPath = null;
+  renamed = true;
 
-  // 8. Flush 2.
+  // 8. Flush 2. It is never killed: a cancel waits for it (R11.4).
   const second = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline));
   const settled = judgeFlush(2, second);
   r.flushSecond = settled.flush;
@@ -393,6 +417,9 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
 
   // 9. Done.
   r.flushOutcome = "flushed";
+  if (ctx.move && ctx.source.kind === "phone" && ctx.signal.aborted) {
+    return end("copied-source-kept", "copied, source kept: cancelled before the source was removed");
+  }
   return end(replace ? "replaced" : "verified-done", null);
 }
 
@@ -450,4 +477,103 @@ async function writePartial(
     state: out.kind === "cancelled" ? "cancelled" : "failed",
     reason: out.reason ?? "the relay failed",
   };
+}
+
+export interface SendSink {
+  run(state: SendRunState): void;
+  result(outcome: SendOutcome): void;
+  notice(level: "info" | "warn" | "error", message: string): void;
+}
+
+export interface CancelEffect {
+  ok: boolean;
+  effect: string;
+}
+
+/** Everything a file needs except what the job owns: the cancel signal, byte reports, and move. */
+export type JobContext = Omit<FileContext, "signal" | "onBytes" | "move">;
+
+/** One run of a plan: files in order, one at a time (DD-8). */
+export class SendJob {
+  private readonly abort = new AbortController();
+  private cancelRequested = false;
+  private done = false;
+
+  constructor(
+    private readonly plan: SendPlan,
+    private readonly base: JobContext,
+    private readonly sink: SendSink,
+    private readonly opts: { recordPath: string },
+  ) {}
+
+  get finished(): boolean {
+    return this.done;
+  }
+
+  /** Returns at once. The file in progress finishes or removes itself (R11.2). */
+  cancel(): CancelEffect {
+    if (this.done) return { ok: false, effect: "no send is running with that id" };
+    this.cancelRequested = true;
+    this.abort.abort();
+    return { ok: true, effect: "cancelling: the file in progress will finish its flush or be removed" };
+  }
+
+  async run(): Promise<SendOutcome> {
+    const { plan, base } = this;
+    const startedAt = base.now();
+    const results: FileResult[] = [];
+    try {
+      for (const file of plan.files) {
+        if (file.verdict !== "copy" && file.verdict !== "replace") {
+          results.push(settled(file, stateForVerdict(file.verdict), file.reason));
+        } else if (this.cancelRequested) {
+          results.push(settled(file, "not-started", "cancelled before it started"));
+        } else {
+          results.push(await this.runOne(file));
+        }
+      }
+    } finally {
+      this.done = true;
+    }
+    const outcome: SendOutcome = {
+      sendId: plan.sendId,
+      state: this.cancelRequested ? "cancelled" : "finished",
+      startedAt,
+      finishedAt: base.now(),
+      files: results,
+      counts: countOutcomes(results),
+      folderCreates: results.flatMap((f) => f.foldersCreated),
+      leftoverPartials: leftoverPartials(results),
+      hostTempRemaining: results.flatMap((f) =>
+        f.hostTempRemoved === false && f.hostTempPath !== null ? [f.hostTempPath] : [],
+      ),
+      freeBefore: null,
+      freeAfter: null,
+      recordPath: this.opts.recordPath,
+      refusal: null,
+    };
+    this.sink.result(outcome);
+    return outcome;
+  }
+
+  /** A throw inside a file fails that file, never the job. */
+  private async runOne(file: PlanFile): Promise<FileResult> {
+    const ctx: FileContext = {
+      ...this.base,
+      signal: this.abort.signal,
+      move: this.plan.moveIncluded && this.base.source.kind === "phone",
+      onBytes: () => {},
+    };
+    try {
+      return await runFileSteps(file, ctx);
+    } catch (err) {
+      const r = settled(file, "failed", err instanceof Error ? err.message : String(err));
+      return r;
+    }
+  }
+}
+
+/** A file the job did not run, or could not start. */
+function settled(file: PlanFile, state: FinalState, reason: string | null): FileResult {
+  return { ...blank(file), state, reason };
 }

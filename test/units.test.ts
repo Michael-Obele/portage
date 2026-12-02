@@ -3737,8 +3737,8 @@ describe("send cancel", () => {
           );
           const job = new SendJob(jobPlan(files, { move }), await w.ctx(kind), sink(), { recordPath: "/r.db" });
           let seen = 0;
-          let answered: { ok: boolean } | null = null;
-          let finishedWhenAnswered: boolean | null = null;
+          let answered = null as { ok: boolean } | null;
+          let finishedWhenAnswered = null as boolean | null;
           w.onEvent = (k) => {
             if (k === at && ++seen === nth) {
               answered = job.cancel();
