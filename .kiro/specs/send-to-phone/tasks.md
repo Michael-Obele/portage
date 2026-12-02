@@ -594,7 +594,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `startSendJob(plan, deps, sink)` takes the lock (task 3.5), writes the record rows (task 3.3), runs the job in the background, and releases the lease in `finally`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send job start"` passes, and `git log -1 --format=%s` prints `feat(send): add per-file order, verification, and cancel` after this task's group commit for tasks 8.1 to 8.34.
-  - [~] 8.35 Checkpoint: job
+  - [x] 8.35 Checkpoint: job
     - Requirements: R16.11. Design: §2.3, §2.6.
     - Files: none.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "send"` exits 0, and `bun run typecheck` exits 0.
