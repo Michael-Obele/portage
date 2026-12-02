@@ -63,7 +63,7 @@
 	 * the stack itself and beats the CSS rule in layout.css, so the prop is what
 	 * works.
 	 */
-	offset={{ bottom: '5.5rem' }}
+	offset={position === 'top-right' ? { top: '3.5rem' } : { bottom: '5.5rem' }}
 	toastOptions={{
 		class: density === 'compact' ? 'text-label' : 'text-body'
 	}}

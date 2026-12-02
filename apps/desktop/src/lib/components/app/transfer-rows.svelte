@@ -51,7 +51,8 @@
 		<Table.Cell role="gridcell">
 			<StateChip state={item.chip} />
 		</Table.Cell>
-		<Table.Cell role="gridcell">
+		<!-- max-w-0: the path has no spaces, so its min-content width (523 px at 1024) would widen the whole table. -->
+		<Table.Cell role="gridcell" class="w-full max-w-0">
 			<span class="flex min-w-0 flex-col">
 				<span class={ROW_NAME} title={item.srcPath}>{truncateMiddle(item.name, 48)}</span>
 				<span class={cn(IDENTIFIER, 'truncate text-muted-foreground')} title={item.destPath}>
