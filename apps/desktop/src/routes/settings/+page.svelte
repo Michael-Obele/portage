@@ -13,6 +13,33 @@
 	import { app, scalePercent, UI_SCALES, type ThemeChoice } from '#lib/state/app.svelte.ts';
 	import { screens } from '#lib/state/screens.svelte.ts';
 	import { cn } from '#lib/utils.ts';
+	import {
+		APPLIES_NEXT,
+		JOBS_CHOICES,
+		TRANSPORT_CHOICES,
+		VERIFY_CHOICES
+	} from './settings-fields.ts';
+
+	const JOBS_DEFAULT = 3;
+
+	/** Set by a rejected `config.set`; the value on screen stays what the engine holds. */
+	let fieldError = $state('');
+	let fieldSaving = $state(false);
+	const jobsValue = $derived(app.config?.jobs ?? JOBS_DEFAULT);
+	const verifyValue = $derived(app.config?.verify ?? 'standard');
+	const transportValue = $derived(app.config?.transport ?? 'auto');
+
+	async function setField(key: 'jobs' | 'verify' | 'transport', next: unknown): Promise<void> {
+		fieldSaving = true;
+		fieldError = '';
+		try {
+			await app.setConfig(key, next);
+		} catch (error) {
+			fieldError = error instanceof Error ? error.message : 'The engine did not answer.';
+		} finally {
+			fieldSaving = false;
+		}
+	}
 
 	const THEMES: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
 		{ value: 'light', label: 'Light' },
@@ -22,7 +49,7 @@
 
 	/** A segmented control's button: two choices that sit side by side. */
 	const SEGMENT =
-		'rounded-control border border-border px-2.5 py-1 text-label text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-pressed:border-input aria-pressed:bg-muted aria-pressed:text-foreground';
+		'rounded-control border border-border px-2.5 py-1 text-label text-muted-foreground transition-colors hover:bg-muted hover:text-foreground aria-pressed:border-input aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50';
 
 	const SOURCE_WORDS: Record<string, string> = {
 		config: 'from adb_path',
@@ -216,6 +243,77 @@
 				</span>
 			{/if}
 		</div>
+	</section>
+
+	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="transfer-settings">
+		<div class="flex flex-col gap-1">
+			<h2 id="transfer-settings" class="text-lead font-medium text-foreground">Transfer</h2>
+			<p class={PROSE}>{APPLIES_NEXT}</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="jobs-label" class="text-label font-medium text-foreground">Parallel copies</span>
+			<div role="group" aria-labelledby="jobs-label" class="flex flex-wrap gap-1">
+				{#each JOBS_CHOICES as count (count)}
+					<button
+						type="button"
+						aria-pressed={jobsValue === count}
+						class={SEGMENT}
+						disabled={!canSave || fieldSaving}
+						onclick={() => void setField('jobs', count)}
+					>
+						{count}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				Files copied at once. 1 to 8. The default is {JOBS_DEFAULT}.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="verify-label" class="text-label font-medium text-foreground">Verify</span>
+			<div role="group" aria-labelledby="verify-label" class="flex flex-wrap gap-1">
+				{#each VERIFY_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={verifyValue === choice.value}
+						class={SEGMENT}
+						disabled={!canSave || fieldSaving}
+						onclick={() => void setField('verify', choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				{VERIFY_CHOICES.find((c) => c.value === verifyValue)?.note ?? ''} The default is Standard.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="transport-label" class="text-label font-medium text-foreground">Transport</span>
+			<div role="group" aria-labelledby="transport-label" class="flex flex-wrap gap-1">
+				{#each TRANSPORT_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={transportValue === choice.value}
+						class={SEGMENT}
+						disabled={!canSave || fieldSaving}
+						onclick={() => void setField('transport', choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				{TRANSPORT_CHOICES.find((c) => c.value === transportValue)?.note ?? ''} The default is Auto.
+			</p>
+		</div>
+
+		{#if fieldError}
+			<p class="text-body text-state-failed" role="alert">{fieldError}</p>
+		{/if}
 	</section>
 
 	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="appearance">
