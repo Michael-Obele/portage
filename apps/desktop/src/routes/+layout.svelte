@@ -309,14 +309,14 @@
 
 			{#if app.protocolMismatch !== null}
 				<ErrorBand
-					class="m-6 mb-0"
+					class="m-6 mb-0 w-auto"
 					what={`The engine speaks protocol version ${app.protocolMismatch}; this app speaks version 1.`}
 					means="The two halves of Portage are from different releases, so a command could mean something subtly different on each side."
 					todo="Install the app and the engine from the same release, then reopen Portage."
 				/>
 			{:else if engineDown}
 				<ErrorBand
-					class="m-6 mb-0"
+					class="m-6 mb-0 w-auto"
 					what="The engine is not running."
 					means="Nothing can be scanned, planned, pulled or verified until it is back."
 					todo="Restart it below. If it stops again straight away, the last line it wrote is underneath."

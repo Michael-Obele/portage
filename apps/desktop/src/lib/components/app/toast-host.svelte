@@ -1,12 +1,11 @@
 <script lang="ts">
 	/**
-	 * The toast region: engine `notice` frames plus local confirmations. Bottom
+	 * The toast region: engine `notice` frames plus local confirmations. Top
 	 * right, three at a time, at most ONE action each — two would be a dialog.
 	 * sonner renders; `app.notices` is the model. Mirror by id so a dismissal in
 	 * either place is gone from both.
 	 */
 	import { toast, type ExternalToast } from 'svelte-sonner';
-	import { page } from '$app/state';
 	import type { Notice } from '#lib/state/app.svelte.ts';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 
@@ -21,9 +20,6 @@
 		theme?: 'light' | 'dark' | 'system';
 		density?: 'comfortable' | 'compact';
 	} = $props();
-
-	// Transfer has no bottom action bar, and its table runs to the window bottom.
-	const position = $derived(page.url.pathname.startsWith('/transfer') ? 'top-right' : 'bottom-right');
 
 	// Not `$state`: this is a de-duplication ledger, not something to render, and
 	// making it reactive would re-run the effect that fills it.
@@ -54,16 +50,11 @@
 
 <Toaster
 	{theme}
-	{position}
+	position="top-right"
 	visibleToasts={3}
 	closeButton
 	richColors={false}
-	/*
-	 * Clears the sticky action bar on Plan, Purge and Duplicates: sonner positions
-	 * the stack itself and beats the CSS rule in layout.css, so the prop is what
-	 * works.
-	 */
-	offset={position === 'top-right' ? { top: '3.5rem' } : { bottom: '5.5rem' }}
+	offset={{ top: '3.5rem' }}
 	toastOptions={{
 		class: density === 'compact' ? 'text-label' : 'text-body'
 	}}
