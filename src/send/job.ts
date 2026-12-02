@@ -4,9 +4,26 @@
  * touches the archive breaker (DD-2). Nothing here writes to the archive.
  */
 
-import { PHONE_TIMEOUT_REASON } from "#lib/device/adb.ts";
+import { posix } from "node:path";
 
-import type { PhoneHash } from "./types.ts";
+import { PHONE_TIMEOUT_REASON, type Adb } from "#lib/device/adb.ts";
+import { flushDeadlineMs } from "#lib/util/durable.ts";
+
+import {
+  hostTempPathFor,
+  streamRelay,
+  tempFileRelay,
+  type RelayName,
+  type RelayOutcome,
+} from "./relay.ts";
+import type { SpaceJudgement } from "./plan.ts";
+import type {
+  FileResult,
+  FinalState,
+  PhoneCall,
+  PhoneHash,
+  PlanFile,
+} from "./types.ts";
 
 /** True when every hash was read and all are the same (R9.2 to R9.4). Exit codes are not an input. */
 export function verifyHashes(hashes: readonly (string | null)[]): boolean {
@@ -97,4 +114,254 @@ export class PhoneBreaker {
     this.note(isPhoneTimeout(result) ? "timeout" : "other");
     return result;
   }
+}
+
+/** Reads the source side of a copy: the archive for a drive send, the source phone otherwise. */
+export interface SourceOps {
+  stat(
+    path: string,
+    signal: AbortSignal,
+  ): Promise<
+    | { kind: "file"; size: number }
+    | { kind: "missing" }
+    | { kind: "unreadable"; reason: string }
+  >;
+  hash(path: string, size: number, signal: AbortSignal): Promise<PhoneHash>;
+}
+
+export type JobPhone = Pick<
+  Adb,
+  | "statPhonePath"
+  | "mkdirOne"
+  | "sha256Phone"
+  | "push"
+  | "syncPhone"
+  | "renameOver"
+  | "removePhone"
+  | "execOutStream"
+  | "shellStreamIn"
+>;
+
+export interface FileContext {
+  adb: JobPhone;
+  sourceOps: SourceOps;
+  source: { kind: "drive" } | { kind: "phone"; serial: string };
+  targetSerial: string;
+  archiveRoot: string;
+  stateDir: string;
+  relay: RelayName;
+  /** Move chosen and confirmed. Only a phone source can move (R8.10). */
+  move: boolean;
+  signal: AbortSignal;
+  breaker: PhoneBreaker;
+  stallMs: number;
+  hostRoom: (fileBytes: number) => Promise<SpaceJudgement>;
+  randomChars?: () => string;
+  onBytes: (total: number) => void;
+  now: () => number;
+}
+
+/** One quick phone call: a stat, a rename, a remove (design §2.3). */
+const CALL_MS = 3_000;
+
+function blank(file: PlanFile): FileResult {
+  return {
+    rowId: file.rowId,
+    state: "not-started",
+    reason: null,
+    relay: "none",
+    writeMethod: "none",
+    bytesMoved: 0,
+    expectedSha256: null,
+    targetSha256: null,
+    hostSha256: null,
+    finalSha256Fresh: null,
+    sourceSha256Fresh: null,
+    flushFirst: "not-run",
+    flushSecond: "not-run",
+    flushOutcome: "not-run",
+    partialPath: null,
+    partialRemoved: null,
+    hostTempPath: null,
+    hostTempRemoved: null,
+    replacedOld: file.replaces && { size: file.replaces.oldSize, sha256: file.replaces.oldSha256 },
+    foldersCreated: [],
+    startedAt: null,
+    finishedAt: null,
+  };
+}
+
+function describeCall(call: PhoneCall | { kind: "refused"; reason: string }, what: string): string {
+  if (call.kind === "timeout") return `${what} timed out after ${call.deadlineMs} ms`;
+  if (call.kind === "ok") return `${what} finished`;
+  return call.reason;
+}
+
+/** The per-file order of design §2.3, steps 1 to 9. */
+export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<FileResult> {
+  const r = blank(file);
+  r.startedAt = ctx.now();
+  const end = (state: FinalState, reason: string | null): FileResult => {
+    r.state = state;
+    r.reason = reason;
+    r.finishedAt = ctx.now();
+    return r;
+  };
+  const phone = <T extends { kind: string; reason?: string }>(call: () => Promise<T>) =>
+    ctx.breaker.run(call);
+  const deadline = flushDeadlineMs(file.size);
+  const replace = file.verdict === "replace";
+  const label = ctx.source.kind === "drive" ? "archive" : "source";
+
+  // 1. Partial name and size check.
+  const name = nextPartialName(posix.basename(file.targetPath), ctx.randomChars);
+  if (name === null) return end("failed", "name too long for the phone");
+  const partial = posix.join(posix.dirname(file.targetPath), name);
+  const stat = await ctx.sourceOps.stat(file.sourcePath, ctx.signal);
+  if (stat.kind === "missing") return end("missing-since-plan", "missing since the plan");
+  if (stat.kind === "unreadable") {
+    return end("could-not-read-source", `could not be read on the source: ${stat.reason}`);
+  }
+  if (stat.size !== file.size) return end("failed", "changed since the plan");
+
+  // 2. Folders, one level at a time.
+  for (const folder of file.foldersToCreate) {
+    const seen = await phone(() => ctx.adb.statPhonePath(ctx.targetSerial, folder, CALL_MS));
+    if (seen.kind === "folder") continue;
+    if (seen.kind === "missing") {
+      const made = await phone(() => ctx.adb.mkdirOne(ctx.targetSerial, folder, CALL_MS));
+      if (made.kind === "created") r.foldersCreated.push(folder);
+      if (made.kind === "created" || made.kind === "exists") continue;
+      return end("failed", `could not create ${folder} on the phone`);
+    }
+    if (seen.kind === "unreadable") {
+      return end("could-not-read-target", `could not be read on the target: ${seen.reason}`);
+    }
+    return end("failed", seen.kind === "refused" ? seen.reason : "a file is at this path");
+  }
+
+  // 3. The expected hash, read now from the source.
+  const expected = await ctx.sourceOps.hash(file.sourcePath, file.size, ctx.signal);
+  if (expected.kind === "missing") return end("missing-since-plan", "missing since the plan");
+  if (expected.kind === "unreadable") {
+    return end("could-not-read-source", `could not be read on the source: ${expected.reason}`);
+  }
+  if (file.expectedSha256 !== null && file.expectedSha256 !== expected.sha256) {
+    return end("failed", "changed since the plan");
+  }
+  r.expectedSha256 = expected.sha256;
+
+  // shortcut: removal result is not checked here; cleanupPartial classifies it (8.14).
+  const removePartial = async () => {
+    await phone(() => ctx.adb.removePhone(ctx.targetSerial, partial, CALL_MS));
+  };
+
+  // 4. Write the partial.
+  r.partialPath = partial;
+  const wrote = await writePartial(file, partial, name, ctx, r);
+  if (wrote !== null) {
+    await removePartial();
+    return end(wrote.state, wrote.reason);
+  }
+
+  // 5. Hash the partial on the target, before any flush (DD-5).
+  const read = await phone(() =>
+    ctx.adb.sha256Phone(ctx.targetSerial, partial, deadline, ctx.signal),
+  );
+  const target: PhoneHash = read.kind === "refused" ? { kind: "unreadable", reason: read.reason } : read;
+  const verdict = classifyHashOutcome(expected, target, label);
+  if (verdict.kind !== "match") {
+    await removePartial();
+    const state = verdict.kind === "content differs" ? "failed" : "could-not-read-target";
+    return end(state, verdict.reason);
+  }
+  r.targetSha256 = target.kind === "ok" ? target.sha256 : null;
+  const compared = [expected.sha256, r.targetSha256, ...(r.hostSha256 === null ? [] : [r.hostSha256])];
+  if (!verifyHashes(compared)) {
+    await removePartial();
+    return end("failed", "content differs: the bytes that passed the host differ from the source");
+  }
+
+  // 6. Flush 1.
+  const first = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline, ctx.signal));
+  if (first.kind !== "ok") {
+    await removePartial();
+    return end("failed", "flush failed");
+  }
+  r.flushFirst = "flushed";
+
+  // 7. Rename, then the adapter's own check.
+  const moved = await phone(() =>
+    ctx.adb.renameOver(ctx.targetSerial, partial, file.targetPath, replace, CALL_MS),
+  );
+  if (moved.kind !== "ok") {
+    await removePartial();
+    return end("failed", describeCall(moved, "the rename"));
+  }
+  r.partialPath = null;
+
+  // 8. Flush 2.
+  const second = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline));
+  if (second.kind !== "ok") return end("failed", "flush failed");
+  r.flushSecond = "flushed";
+
+  // 9. Done.
+  r.flushOutcome = "flushed";
+  return end(replace ? "replaced" : "verified-done", null);
+}
+
+/** Step 4. Returns null on success, or the state and reason to fail the file with. */
+async function writePartial(
+  file: PlanFile,
+  partial: string,
+  partialName: string,
+  ctx: FileContext,
+  r: FileResult,
+): Promise<{ state: FinalState; reason: string } | null> {
+  const deadline = flushDeadlineMs(file.size);
+  if (ctx.source.kind === "drive") {
+    r.relay = "push";
+    r.writeMethod = "push";
+    const pushed = await ctx.breaker.run(() =>
+      ctx.adb.push(ctx.targetSerial, file.sourcePath, partial, deadline, ctx.signal),
+    );
+    if (pushed.kind !== "ok") return { state: "failed", reason: describeCall(pushed, "the push") };
+    r.bytesMoved = file.size;
+    return null;
+  }
+  const input = {
+    sourceSerial: ctx.source.serial,
+    sourcePath: file.sourcePath,
+    targetSerial: ctx.targetSerial,
+    partialPath: partial,
+    expectedSize: file.size,
+    stallMs: ctx.stallMs,
+    signal: ctx.signal,
+    onBytes: ctx.onBytes,
+  };
+  let out: RelayOutcome;
+  if (ctx.relay === "stream") {
+    r.relay = "stream";
+    r.writeMethod = "stream";
+    out = await streamRelay(input, ctx.adb);
+  } else {
+    r.relay = "temp-file";
+    r.writeMethod = "temp-file-push";
+    const room = await ctx.hostRoom(file.size);
+    if (!room.ok) return { state: "failed", reason: room.reason };
+    // The partial's 8 random characters make the host file name unique too.
+    const temp = hostTempPathFor(ctx.stateDir, ctx.archiveRoot, partialName.slice(17, 25));
+    if (!temp.ok) return { state: "failed", reason: temp.reason };
+    r.hostTempPath = temp.path;
+    const done = await tempFileRelay({ ...input, hostTempPath: temp.path }, ctx.adb);
+    r.hostTempRemoved = done.hostTempLeftAt === null;
+    out = done;
+  }
+  r.hostSha256 = out.hostSha256;
+  r.bytesMoved = out.bytes;
+  if (out.kind === "copied") return null;
+  return {
+    state: out.kind === "cancelled" ? "cancelled" : "failed",
+    reason: out.reason ?? "the relay failed",
+  };
 }

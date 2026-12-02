@@ -469,7 +469,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send file order`).
     - Test: `Feature: send-to-phone, Property 17: each file runs in the fixed order, and nothing reaches the final name early`. With a recording `FakeAdb`, a copy follows: expected hash, write, partial hash, flush 1, rename, flush 2, done. A move continues with a fresh final hash, a fresh source hash, and the source removal. No final-name write happens before the partial hash matches and flush 1 returns ok.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 17:"` fails, because `runFileSteps` does not exist in `src/send/job.ts` yet.
-  - [~] 8.10 Build runFileSteps for the copy path
+  - [x] 8.10 Build runFileSteps for the copy path
     - Requirements: R9.1, R10.1, R10.3 to R10.5. Design: §2.3 steps 1 to 9. D5, D6, D17.
     - Files: `src/send/job.ts`.
     - Build: `runFileSteps(file, ctx)`, steps 1 to 9 of §2.3. Phone sources use the relay chosen in task 6.4. Drive sources use `push -Z`. The move steps are added in task 8.30.
