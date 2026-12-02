@@ -574,7 +574,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: steps 10 and 11 of `runFileSteps`, which run only when move is chosen and the copy was verified in this send.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 23:"` and the move examples of `-t "Property 17:"` pass.
-  - [~] 8.31 Write the Property 7 test (red)
+  - [x] 8.31 Write the Property 7 test (red)
     - Requirements: R6.7, R16.3. Design: §2.1, §3.2. D1. Property 7.
     - Files: `test/units.test.ts` (describe `send archive writes`).
     - Test: `Feature: send-to-phone, Property 7: no send call mutates the archive`. Over seeded send sequences on `FakeHost`, no write, rename, truncate, or delete reaches a path under the archive root.

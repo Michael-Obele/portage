@@ -4304,3 +4304,41 @@ describe("send move free space", () => {
     }
   });
 });
+
+describe("send archive writes", () => {
+  test("Feature: send-to-phone, Property 7: no send call mutates the archive", async () => {
+    const { runFileSteps, assertNotArchive } = await import("../src/send/job.ts");
+    const { jobWorld, seededCases } = await import("./helpers.ts");
+    expect(() => assertNotArchive("/mnt/a/x/f", "/mnt/a")).toThrow(/archive/);
+    expect(() => assertNotArchive("/mnt/a", "/mnt/a")).toThrow(/archive/);
+    expect(() => assertNotArchive("/mnt/ab/f", "/mnt/a")).not.toThrow();
+    expect(() => assertNotArchive("/sdcard/f", "/mnt/a")).not.toThrow();
+
+    const cases: (() => Promise<void>)[] = [];
+    seededCases(7, 80, (rng) => {
+      const source = rng.pick(["drive", "phone"] as const);
+      const where = rng.pick(["target", "folder", "ok", "ok"] as const);
+      cases.push(async () => {
+        const w = jobWorld({ move: source === "phone" });
+        try {
+          const file = source === "drive" ? w.driveFile() : w.phoneFile();
+          if (where === "target") file.targetPath = `${w.archiveRoot}/sub/${file.relative}`;
+          if (where === "folder") file.foldersToCreate = [`${w.archiveRoot}/new`];
+          const r = await runFileSteps(file, await w.ctx(source));
+          const mutating = ["write", "rename", "mkdir", "remove-partial", "remove-final", "remove-source"];
+          for (const c of w.fake.calls.filter((c) => mutating.includes(c.method))) {
+            expect(c.path?.startsWith(w.archiveRoot)).toBe(false);
+            for (const a of c.args) expect(a.startsWith(w.archiveRoot) && source === "phone").toBe(false);
+          }
+          if (where !== "ok") {
+            expect(r.state).toBe("failed");
+            expect(r.reason).toContain("archive");
+          }
+        } finally {
+          w.cleanup();
+        }
+      });
+    });
+    for (const run of cases) await run();
+  });
+});
