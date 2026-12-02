@@ -3867,3 +3867,92 @@ describe("send progress frames", () => {
     }
   });
 });
+
+describe("send fake cases 1-5", () => {
+  async function run(setup: (w: ReturnType<typeof import("./helpers.ts").jobWorld>) => void, source: "drive" | "phone" = "drive", over: { stallMs?: number } = {}) {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const w = jobWorld(over);
+    setup(w);
+    const file = source === "drive" ? w.driveFile() : w.phoneFile();
+    const r = await runFileSteps(file, await w.ctx(source));
+    return { w, r, file };
+  }
+
+  test("1: exit 0 with the wrong content is a mismatch, and nothing reaches the final name", async () => {
+    const { w, r, file } = await run((w) => w.fake.setOutcome("write", "wrong-digest"));
+    try {
+      expect(r.state).toBe("failed");
+      expect(r.reason).toMatch(/^content differs: phone [0-9a-f]{12}, archive [0-9a-f]{12}$/);
+      expect(r.expectedSha256?.startsWith(r.reason?.slice(-12) as string)).toBe(true);
+      expect(w.finalBytes(file)).toBeUndefined();
+      expect(r.partialRemoved).toBe(true);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("2: a missing hash tool says nothing can be verified, and the job stops", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      w.fake.setOutcome("partial-hash", { exitCode: 127 });
+      const files = [w.driveFile("a.mp4", 512, 0x41, 1), w.driveFile("b.mp4", 512, 0x42, 2)];
+      const sink = { run() {}, result() {}, notice() {} };
+      const out = await new SendJob(jobPlan(files), await w.ctx("drive"), sink, { recordPath: "/r.db" }).run();
+      expect(out.files[0]?.state).toBe("could-not-read-target");
+      expect(out.files[0]?.reason).toBe("sha256sum is not on this phone, so nothing here can be verified");
+      expect(out.files[1]?.state).toBe("not-started");
+      expect(w.events.filter((e) => e === "write").length).toBe(1);
+      expect(w.partials()).toEqual([]);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("3: a phone without sync fails the file at flush 1 and renames nothing", async () => {
+    const { w, r, file } = await run((w) => w.fake.setOutcome("flush-1", { exitCode: 127 }));
+    try {
+      expect(r.state).toBe("failed");
+      expect(r.reason).toBe("flush before the rename failed");
+      expect(w.events).not.toContain("rename");
+      expect(w.finalBytes(file)).toBeUndefined();
+      expect(r.partialRemoved).toBe(true);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("4: a stall on a relay fails the file as stalled and leaves no host file", async () => {
+    const { existsSync, readdirSync } = await import("node:fs");
+    const { w, r } = await run((w) => w.fake.setOutcome("relay-read", "byte-stall"), "phone", { stallMs: 40 });
+    try {
+      expect(r.state).toBe("failed");
+      expect(r.reason).toContain("stalled: no bytes moved for 30 seconds");
+      expect(r.hostTempRemoved).toBe(true);
+      expect(existsSync(w.stateDir) ? readdirSync(w.stateDir) : []).toEqual([]);
+      expect(w.events).not.toContain("rename");
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("5: a deadline on a hash is could not be read, never content differs", async () => {
+    const target = await run((w) => w.fake.setOutcome("partial-hash", "deadline"));
+    try {
+      expect(target.r.state).toBe("could-not-read-target");
+      expect(target.r.reason).toBe("could not be read on the target: the phone did not answer in time");
+      expect(target.r.partialRemoved).toBe(true);
+    } finally {
+      target.w.cleanup();
+    }
+    const source = await run((w) => w.fake.setOutcome("expected-hash", "deadline"));
+    try {
+      expect(source.r.state).toBe("could-not-read-source");
+      expect(source.w.events).not.toContain("write");
+    } finally {
+      source.w.cleanup();
+    }
+  });
+});

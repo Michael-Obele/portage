@@ -534,7 +534,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: `runStateFor(progress)` builds the run state, and takes its time-left figure from the existing `honestEta` in `src/serve/view.svelte.ts`.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 33:"` passes.
-  - [~] 8.23 Write the fixed cases 1 to 5 (red)
+  - [x] 8.23 Write the fixed cases 1 to 5 (red)
     - Requirements: R16.2, R9.5, R10.7, R8.7. Design: §7.3 U-FAKE-1 to U-FAKE-5. EH-2, EH-5, EH-7.
     - Files: `test/units.test.ts` (describe `send fake cases 1-5`).
     - Test: exit 0 with the wrong content; a missing hash tool; `sync` absent; a stall on a relay; a deadline on a hash. One test each.

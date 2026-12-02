@@ -265,7 +265,10 @@ export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean;
   const hashAnswer = (o: ReturnType<typeof step>, b: Uint8Array | undefined) => {
     if (o === "deadline") return { kind: "unreadable" as const, reason: PHONE_TIMEOUT_REASON };
     if (o === "unplug") return { kind: "unreadable" as const, reason: "device not found" };
-    if (typeof o === "object") return { kind: "unreadable" as const, reason: `sha256sum exited ${o.exitCode}` };
+    if (typeof o === "object") {
+      const reason = o.exitCode === 127 ? "the phone has no sha256sum" : `sha256sum exited ${o.exitCode}`;
+      return { kind: "unreadable" as const, reason };
+    }
     if (!b) return { kind: "missing" as const };
     return { kind: "ok" as const, sha256: o === "wrong-digest" ? "f".repeat(64) : sha256Of(b) };
   };
