@@ -250,10 +250,13 @@ export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean;
     onEvent: undefined as ((kind: string) => void) | undefined,
   };
 
+  const adbState = new Map<string, string>();
   const step = (kind: string, serial: string, path?: string, args: string[] = []) => {
     events.push(kind);
     world.onEvent?.(kind);
-    return fake.call(kind, serial, path, args);
+    const outcome = fake.call(kind, serial, path, args);
+    if (outcome === "unplug") adbState.set(serial, "offline");
+    return outcome;
   };
   const call = (o: ReturnType<typeof step>): PhoneCall => {
     if (o === "deadline") return { kind: "timeout", deadlineMs: 5 };
@@ -337,7 +340,8 @@ export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean;
         exit(137);
       };
       signal?.addEventListener("abort", kill, { once: true });
-      if (o !== "byte-stall") {
+      if (signal?.aborted) kill();
+      else if (o !== "byte-stall") {
         ctrl.enqueue(bytes);
         ctrl.close();
         exit(typeof o === "object" ? o.exitCode : 0);
@@ -433,6 +437,7 @@ export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean;
         breaker: new PhoneBreaker(),
         stallMs: over.stallMs ?? 5_000,
         hostRoom: async () => ({ ok: true }),
+        attached: async (serial: string) => adbState.get(serial) ?? "device",
         randomChars: () => String(++n).padStart(8, "0"),
         onBytes: () => {},
         now: () => Date.now(),

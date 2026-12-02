@@ -3956,3 +3956,141 @@ describe("send fake cases 1-5", () => {
     }
   });
 });
+
+describe("send fake cases 6-10", () => {
+  const sink = () => ({ run() {}, result() {}, notice() {} });
+
+  test("6: a cancel during a temporary-file relay kills both sides and removes the host file", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const { readdirSync } = await import("node:fs");
+    const w = jobWorld({ stallMs: 5_000 });
+    try {
+      w.fake.setOutcome("relay-read", "byte-stall");
+      const file = w.phoneFile();
+      const job = new SendJob(jobPlan([file]), await w.ctx("phone"), sink(), { recordPath: "/r.db" });
+      let answered = false;
+      w.onEvent = (k) => {
+        if (k === "relay-read") {
+          answered = job.cancel().ok && !job.finished;
+        }
+      };
+      const out = await job.run();
+      expect(answered).toBe(true);
+      expect(out.files[0]?.state).toBe("cancelled");
+      expect(out.files[0]?.reason).toBe("cancelled during a relay");
+      expect(readdirSync(w.stateDir)).toEqual([]);
+      expect(w.events).not.toContain("write");
+      expect(out.hostTempRemaining).toEqual([]);
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("7: a target write failure fails the file and removes the partial", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      w.fake.setOutcome("write", { exitCode: 1 });
+      const file = w.driveFile();
+      const r = await runFileSteps(file, await w.ctx("drive"));
+      expect(r.state).toBe("failed");
+      expect(r.partialRemoved).toBe(true);
+      expect(w.finalBytes(file)).toBeUndefined();
+    } finally {
+      w.cleanup();
+    }
+  });
+
+  test("8: a host temporary file that cannot be removed is listed by path, and the file still counts", async () => {
+    if (process.getuid?.() === 0) return; // root ignores the read-only folder this test relies on
+    const { chmodSync } = await import("node:fs");
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      w.onEvent = (k) => {
+        if (k === "write") chmodSync(w.stateDir, 0o500);
+      };
+      const file = w.phoneFile();
+      const out = await new SendJob(jobPlan([file]), await w.ctx("phone"), sink(), { recordPath: "/r.db" }).run();
+      chmodSync(w.stateDir, 0o700);
+      expect(out.files[0]?.state).toBe("verified-done");
+      expect(out.files[0]?.hostTempRemoved).toBe(false);
+      expect(out.hostTempRemaining).toEqual([out.files[0]?.hostTempPath as string]);
+    } finally {
+      const { chmodSync: fix } = await import("node:fs");
+      fix(w.stateDir, 0o700);
+      w.cleanup();
+    }
+  });
+
+  test("9: a source that disappears is missing since the plan, before and during the copy", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    const { rmSync, writeFileSync } = await import("node:fs");
+    const gone = jobWorld();
+    try {
+      const file = gone.driveFile();
+      rmSync(file.sourcePath);
+      const r = await runFileSteps(file, await gone.ctx("drive"));
+      expect([r.state, gone.events]).toEqual(["missing-since-plan", []]);
+    } finally {
+      gone.cleanup();
+    }
+    const vanishing = jobWorld();
+    try {
+      const file = vanishing.driveFile();
+      vanishing.onEvent = (k) => {
+        if (k === "expected-hash") rmSync(file.sourcePath);
+      };
+      const r = await runFileSteps(file, await vanishing.ctx("drive"));
+      expect(r.state).toBe("missing-since-plan");
+      expect(vanishing.events).not.toContain("write");
+    } finally {
+      vanishing.cleanup();
+    }
+    const grown = jobWorld();
+    try {
+      const file = grown.driveFile();
+      writeFileSync(file.sourcePath, new Uint8Array(file.size + 1));
+      const r = await runFileSteps(file, await grown.ctx("drive"));
+      expect([r.state, r.reason]).toEqual(["failed", "changed since the plan"]);
+    } finally {
+      grown.cleanup();
+    }
+  });
+
+  test("10: a phone unplugged mid-file fails the file as not attached, and the job stops at the next file", async () => {
+    const { SendJob, PHONE_BREAKER_STOPPED } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      w.fake.setOutcome("flush-1", "unplug");
+      const files = [w.driveFile("a.mp4", 512, 0x41, 1), w.driveFile("b.mp4", 512, 0x42, 2)];
+      const out = await new SendJob(jobPlan(files), await w.ctx("drive"), sink(), { recordPath: "/r.db" }).run();
+      expect(out.files[0]?.state).toBe("failed");
+      expect(out.files[0]?.reason).toBe("phone not attached (offline)");
+      expect(out.files[1]?.state).toBe("not-started");
+      expect(w.events.filter((e) => e === "expected-hash").length).toBe(1);
+    } finally {
+      w.cleanup();
+    }
+
+    // Three phone deadlines in a row end the job and list the partial it could not remove (EH-3).
+    const slow = jobWorld();
+    try {
+      slow.fake.setOutcome("write", "deadline");
+      slow.fake.setOutcome("remove-partial", "deadline");
+      const files = [1, 2, 3, 4].map((i) => slow.driveFile(`f${i}.mp4`, 512, 0x40 + i, i));
+      const out = await new SendJob(jobPlan(files), await slow.ctx("drive"), sink(), { recordPath: "/r.db" }).run();
+      expect(out.state).toBe("refused");
+      expect(out.refusal?.reason).toBe(PHONE_BREAKER_STOPPED);
+      expect(out.files.map((f) => f.state)).toEqual(["failed", "failed", "not-started", "not-started"]);
+      expect(out.leftoverPartials.length).toBe(1);
+    } finally {
+      slow.cleanup();
+    }
+  });
+});
