@@ -3847,3 +3847,23 @@ describe("send progress", () => {
     });
   });
 });
+
+describe("send progress frames", () => {
+  test("Property 33: the job reports run states with the file in progress and ends with every file counted", async () => {
+    const { SendJob } = await import("../src/send/job.ts");
+    const { jobWorld, jobPlan } = await import("./helpers.ts");
+    const w = jobWorld();
+    try {
+      const files = [w.driveFile("a.mp4", 2048, 0x41, 1), w.driveFile("b.mp4", 2048, 0x42, 2)];
+      const states: import("../src/send/types.ts").SendRunState[] = [];
+      const sink = { run: (s: (typeof states)[number]) => void states.push(s), result() {}, notice() {} };
+      const outcome = await new SendJob(jobPlan(files), await w.ctx("drive"), sink, { recordPath: "/r.db" }).run();
+      expect(states.some((s) => s.current?.path === files[1]?.targetPath)).toBe(true);
+      const last = states[states.length - 1];
+      expect([last?.filesDone, last?.filesTotal, last?.current]).toEqual([2, 2, null]);
+      expect(outcome.counts["verified-done"]).toBe(2);
+    } finally {
+      w.cleanup();
+    }
+  });
+});

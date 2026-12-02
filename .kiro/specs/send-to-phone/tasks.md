@@ -529,7 +529,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send progress`).
     - Test: `Feature: send-to-phone, Property 33: progress figures have the meaning of the overall figures`. Time left is `null` until 3 samples and 30,000,000 bytes exist. The rates use the transfer sink's smoothing constant.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 33:"` fails, because `runStateFor` does not exist in `src/send/job.ts` yet.
-  - [~] 8.22 Build runStateFor
+  - [x] 8.22 Build runStateFor
     - Requirements: R13.3, R13.10. Design: §4.2. C31.
     - Files: `src/send/job.ts`.
     - Build: `runStateFor(progress)` builds the run state, and takes its time-left figure from the existing `honestEta` in `src/serve/view.svelte.ts`.

@@ -8,6 +8,7 @@ import { posix } from "node:path";
 
 import { PHONE_TIMEOUT_REASON, type Adb } from "#lib/device/adb.ts";
 import { flushDeadlineMs } from "#lib/util/durable.ts";
+import { EWMA_ALPHA, honestEta } from "#lib/serve/view.svelte.ts";
 
 import {
   hostTempPathFor,
@@ -162,6 +163,7 @@ export interface FileContext {
   hostRoom: (fileBytes: number) => Promise<SpaceJudgement>;
   randomChars?: () => string;
   onBytes: (total: number) => void;
+  onPhase?: (phase: NonNullable<SendRunState["current"]>["phase"]) => void;
   now: () => number;
 }
 
@@ -327,6 +329,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   }
 
   // 3. The expected hash, read now from the source.
+  ctx.onPhase?.("hash-source");
   const expected = await ctx.sourceOps.hash(file.sourcePath, file.size, ctx.signal);
   if (expected.kind === "missing") return end("missing-since-plan", "missing since the plan");
   if (expected.kind === "unreadable") {
@@ -346,6 +349,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   if (ctx.signal.aborted) return end("cancelled", null);
 
   // 4. Write the partial.
+  ctx.onPhase?.("write");
   r.partialPath = partial;
   const wrote = await writePartial(file, partial, name, ctx, r);
   if (wrote !== null) {
@@ -359,6 +363,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   }
 
   // 5. Hash the partial on the target, before any flush (DD-5).
+  ctx.onPhase?.("hash-target");
   const read = await phone(() =>
     ctx.adb.sha256Phone(ctx.targetSerial, partial, deadline, ctx.signal),
   );
@@ -382,6 +387,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   }
 
   // 6. Flush 1.
+  ctx.onPhase?.("flush-1");
   const first = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline, ctx.signal));
   const flushed = judgeFlush(1, first);
   r.flushFirst = flushed.flush;
@@ -396,6 +402,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   }
 
   // 7. Rename, then the adapter's own check.
+  ctx.onPhase?.("rename");
   const moved = await phone(() =>
     ctx.adb.renameOver(ctx.targetSerial, partial, file.targetPath, replace, CALL_MS),
   );
@@ -407,6 +414,7 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   renamed = true;
 
   // 8. Flush 2. It is never killed: a cancel waits for it (R11.4).
+  ctx.onPhase?.("flush-2");
   const second = await phone(() => ctx.adb.syncPhone(ctx.targetSerial, deadline));
   const settled = judgeFlush(2, second);
   r.flushSecond = settled.flush;
@@ -484,6 +492,51 @@ export function effectiveInFlight(_requested: number, _linkMbps: number | null):
   return 1;
 }
 
+/** The transfer sink's rate maths (src/serve/sink.ts), kept in step with it on purpose (C31). */
+export class RateMeter {
+  samples = 0;
+  instantBps: number | null = null;
+  averageBps: number | null = null;
+  smoothedBps = 0;
+  private lastAt = 0;
+  private lastBytes = 0;
+
+  constructor(private readonly startedAt: number) {}
+
+  tick(bytesDone: number, now: number): void {
+    const avg = bytesDone / (Math.max(1, now - this.startedAt) / 1000);
+    this.averageBps = avg;
+    const windowMs = now - this.lastAt;
+    if (windowMs < 200) return;
+    const instant = Math.max(0, ((bytesDone - this.lastBytes) / windowMs) * 1000);
+    const rate = this.instantBps ?? 0;
+    this.instantBps = rate > 0 ? EWMA_ALPHA * instant + (1 - EWMA_ALPHA) * rate : instant;
+    this.smoothedBps =
+      this.smoothedBps > 0 ? EWMA_ALPHA * avg + (1 - EWMA_ALPHA) * this.smoothedBps : avg;
+    this.samples += 1;
+    this.lastAt = now;
+    this.lastBytes = bytesDone;
+  }
+}
+
+export interface SendProgress
+  extends Omit<SendRunState, "state" | "instantBps" | "averageBps" | "timeLeftSeconds"> {
+  cancelling: boolean;
+  meter: Pick<RateMeter, "samples" | "instantBps" | "averageBps" | "smoothedBps">;
+}
+
+/** Builds the run state. The time left comes from the transfer screen's own `honestEta` (R13.3). */
+export function runStateFor(p: SendProgress): SendRunState {
+  const { cancelling, meter, ...rest } = p;
+  return {
+    ...rest,
+    state: cancelling ? "cancelling" : "running",
+    instantBps: meter.samples === 0 ? null : meter.instantBps,
+    averageBps: meter.averageBps,
+    timeLeftSeconds: honestEta(p.bytesDone, p.bytesTotal, meter.smoothedBps, meter.samples),
+  };
+}
+
 export interface SendSink {
   run(state: SendRunState): void;
   result(outcome: SendOutcome): void;
@@ -503,13 +556,20 @@ export class SendJob {
   private readonly abort = new AbortController();
   private cancelRequested = false;
   private done = false;
+  private meter: RateMeter;
+  private results: FileResult[] = [];
+  private doneBytes = 0;
+  private current: SendProgress["current"] = null;
+  private lastEmit = 0;
 
   constructor(
     private readonly plan: SendPlan,
     private readonly base: JobContext,
     private readonly sink: SendSink,
     private readonly opts: { recordPath: string },
-  ) {}
+  ) {
+    this.meter = new RateMeter(base.now());
+  }
 
   get finished(): boolean {
     return this.done;
@@ -526,7 +586,7 @@ export class SendJob {
   async run(): Promise<SendOutcome> {
     const { plan, base } = this;
     const startedAt = base.now();
-    const results: FileResult[] = [];
+    const results = this.results;
     try {
       for (const file of plan.files) {
         if (file.verdict !== "copy" && file.verdict !== "replace") {
@@ -535,6 +595,9 @@ export class SendJob {
           results.push(settled(file, "not-started", "cancelled before it started"));
         } else {
           results.push(await this.runOne(file));
+          this.doneBytes += file.size;
+          this.current = null;
+          this.emit(true);
         }
       }
     } finally {
@@ -561,14 +624,60 @@ export class SendJob {
     return outcome;
   }
 
+  /** About 10 Hz, latest wins (DD-10); `force` skips the throttle at file boundaries. */
+  private emit(force: boolean): void {
+    const now = this.base.now();
+    if (!force && now - this.lastEmit < 100) return;
+    this.lastEmit = now;
+    const bytesDone = this.doneBytes + (this.current?.bytesDone ?? 0);
+    this.meter.tick(bytesDone, now);
+    const n = (states: readonly FinalState[]) =>
+      this.results.filter((f) => states.includes(f.state)).length;
+    this.sink.run(
+      runStateFor({
+        sendId: this.plan.sendId,
+        cancelling: this.cancelRequested,
+        current: this.current,
+        filesDone: this.results.length,
+        filesTotal: this.plan.files.length,
+        failed: n(FAILED),
+        skipped: n(["skipped-already-there", "skipped-different-file"]),
+        refused: n(["refused"]),
+        notReadable: n(NOT_READ),
+        cancelled: n(["cancelled"]),
+        bytesDone,
+        bytesTotal: this.plan.bytesToWrite,
+        meter: this.meter,
+      }),
+    );
+  }
+
   /** A throw inside a file fails that file, never the job. */
   private async runOne(file: PlanFile): Promise<FileResult> {
     const ctx: FileContext = {
       ...this.base,
       signal: this.abort.signal,
       move: this.plan.moveIncluded && this.base.source.kind === "phone",
-      onBytes: () => {},
+      onBytes: (bytes) => {
+        if (this.current) this.current.bytesDone = bytes;
+        this.emit(false);
+      },
+      onPhase: (phase) => {
+        if (this.current) this.current.phase = phase;
+        this.emit(false);
+      },
     };
+    this.current = {
+      rowId: file.rowId,
+      path: file.targetPath,
+      phase: "hash-source",
+      relay: this.base.source.kind === "drive" ? "push" : this.base.relay,
+      bytesDone: 0,
+      bytesTotal: file.size,
+      // shortcut: the relay's silence is not surfaced yet, so no "stalled N s" (R13.11).
+      stalledSeconds: null,
+    };
+    this.emit(true);
     try {
       return await runFileSteps(file, ctx);
     } catch (err) {
@@ -577,6 +686,9 @@ export class SendJob {
     }
   }
 }
+
+const FAILED: readonly FinalState[] = ["failed", "copied-source-kept", "in-place-not-confirmed"];
+const NOT_READ: readonly FinalState[] = ["could-not-read-source", "could-not-read-target", "missing-since-plan"];
 
 /** A file the job did not run, or could not start. */
 function settled(file: PlanFile, state: FinalState, reason: string | null): FileResult {
