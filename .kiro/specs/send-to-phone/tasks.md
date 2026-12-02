@@ -579,7 +579,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send archive writes`).
     - Test: `Feature: send-to-phone, Property 7: no send call mutates the archive`. Over seeded send sequences on `FakeHost`, no write, rename, truncate, or delete reaches a path under the archive root.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 7:"` fails, because `assertNotArchive` does not exist in `src/send/job.ts` yet.
-  - [~] 8.32 Build the archive write guard
+  - [x] 8.32 Build the archive write guard
     - Requirements: R6.7. Design: §2.1. D1.
     - Files: `src/send/job.ts`.
     - Build: `assertNotArchive(path, archiveRoot)` runs before every write, rename, and remove in the job.

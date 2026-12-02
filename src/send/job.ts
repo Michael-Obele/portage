@@ -12,6 +12,7 @@ import { EWMA_ALPHA, honestEta } from "#lib/serve/view.svelte.ts";
 
 import {
   hostTempPathFor,
+  isUnder,
   streamRelay,
   tempFileRelay,
   type RelayName,
@@ -291,6 +292,11 @@ export function judgeFlush(
   return { ok: false, flush, reason: `flush before the rename ${flush === "timeout" ? "timed out" : "failed"}` };
 }
 
+/** The archive is read-only to a send (R6.7, D1). Runs before every write, rename, and remove. */
+export function assertNotArchive(path: string, archiveRoot: string): void {
+  if (isUnder(archiveRoot, path)) throw new Error(`refused: ${path} is on the archive`);
+}
+
 /** EH-2: nothing can be verified on a phone without `sha256sum`, so the send stops. */
 export const NO_HASH_TOOL = "sha256sum is not on this phone, so nothing here can be verified";
 
@@ -323,6 +329,12 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
     return end("could-not-read-source", `could not be read on the source: ${stat.reason}`);
   }
   if (stat.size !== file.size) return end("failed", "changed since the plan");
+
+  try {
+    for (const p of [partial, file.targetPath, ...file.foldersToCreate]) assertNotArchive(p, ctx.archiveRoot);
+  } catch (err) {
+    return end("failed", (err as Error).message);
+  }
 
   // 2. Folders, one level at a time.
   for (const folder of file.foldersToCreate) {
@@ -457,6 +469,11 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
     return keep("the copy or the source changed after it was verified");
   }
   if (ctx.signal.aborted) return keep("cancelled before the source was removed");
+  try {
+    assertNotArchive(file.sourcePath, ctx.archiveRoot);
+  } catch (err) {
+    return keep((err as Error).message);
+  }
   ctx.onPhase?.("remove-source");
   const removed = await phone(() => ctx.adb.removePhone(sourceSerial, file.sourcePath, CALL_MS));
   if (removed.kind !== "ok") return keep(describeCall(removed, "the removal"));

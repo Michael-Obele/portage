@@ -106,6 +106,12 @@ export class StallWatchdog {
   }
 }
 
+/** True when `path` is `root` or lies under it. Lexical: the send never resolves links on the archive. */
+export function isUnder(root: string, path: string): boolean {
+  const rel = relative(resolve(root), resolve(path));
+  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
+}
+
 /** A host temporary file is never on the archive (R8.5). `token` names it within the state dir. */
 export function hostTempPathFor(
   stateDir: string,
@@ -113,9 +119,7 @@ export function hostTempPathFor(
   token: string,
 ): { ok: true; path: string } | { ok: false; reason: string } {
   const path = join(stateDir, `send-${token}.part`);
-  const rel = relative(resolve(archiveRoot), resolve(path));
-  const onArchive = rel === "" || (rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel));
-  if (onArchive) return { ok: false, reason: "a host temporary file cannot be on the archive" };
+  if (isUnder(archiveRoot, path)) return { ok: false, reason: "a host temporary file cannot be on the archive" };
   return { ok: true, path };
 }
 
