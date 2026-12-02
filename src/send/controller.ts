@@ -245,7 +245,7 @@ export class SendController {
 }
 
 function toPhone(device: { id: string; serial: string; model: string; state: string }): PhoneIdentity {
-  // shortcut: DeviceInfo carries no ro.serialno, so the adb serial stands in for it. Upgrade when DeviceInfo carries it.
+  // shortcut: DeviceInfo lacks ro.serialno, so the adb serial stands in. Upgrade when DeviceInfo has it.
   return { id: device.id, serial: device.serial, model: device.model, state: device.state, serialno: device.serial };
 }
 
