@@ -293,3 +293,32 @@ describe("frame before answer", () => {
     }
   });
 });
+
+// --- 4. send wire rules -----------------------------------------------------
+
+describe("send wire rules", () => {
+  const plan = {
+    source: { kind: "drive", folder: "Movies" },
+    target: { deviceId: "dev-1", folder: "/sdcard/Movies" },
+    replace: false,
+    move: false,
+  };
+
+  // Property 31: commands and frames follow the wire rules.
+  test("Property 31: commands and frames follow the wire rules", async () => {
+    const frames = await session(
+      [
+        cmd("w1", "send.plan", { ...plan, undeclared: true }),
+        cmd("w2", "send.plan", plan),
+        cmd("w3", "send.cancel", { sendId: "missing" }),
+        cmd("w4", "send.folders", { side: "drive" }),
+      ],
+      await tempConfig(),
+    );
+    expect(onlyAnswer(frames, "w1").ok).toBe(false);
+    for (const id of ["w2", "w3", "w4"]) onlyAnswer(frames, id);
+    // A send that is refused while planning still ends with its result frame.
+    expect(onlyAnswer(frames, "w2").ok).toBe(true);
+    expect(frames.some((frame) => frame.type === "sendResult")).toBe(true);
+  });
+});

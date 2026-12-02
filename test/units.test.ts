@@ -4472,3 +4472,107 @@ describe("send source reads", () => {
     }
   });
 });
+
+describe("send round trip", () => {
+  const outcome = {
+    sendId: "send-rt-1",
+    state: "finished",
+    startedAt: 1000,
+    finishedAt: 2000,
+    files: [
+      {
+        rowId: 1,
+        state: "verified-done",
+        reason: null,
+        relay: "push",
+        writeMethod: "push",
+        bytesMoved: 42,
+        expectedSha256: "a".repeat(64),
+        targetSha256: "a".repeat(64),
+        hostSha256: "a".repeat(64),
+        finalSha256Fresh: "a".repeat(64),
+        sourceSha256Fresh: "a".repeat(64),
+        flushFirst: "flushed",
+        flushSecond: "flushed",
+        flushOutcome: "flushed",
+        partialPath: null,
+        partialRemoved: null,
+        hostTempPath: null,
+        hostTempRemoved: null,
+        replacedOld: null,
+        foldersCreated: [],
+        startedAt: 1100,
+        finishedAt: 1900,
+      },
+    ],
+    counts: {
+      "verified-done": 1,
+      replaced: 0,
+      "skipped-already-there": 0,
+      "skipped-different-file": 0,
+      refused: 0,
+      "could-not-read-source": 0,
+      "could-not-read-target": 0,
+      "missing-since-plan": 0,
+      failed: 0,
+      cancelled: 0,
+      "not-started": 0,
+      "copied-source-kept": 0,
+      "in-place-not-confirmed": 0,
+    },
+    folderCreates: [],
+    leftoverPartials: [],
+    hostTempRemaining: [],
+    freeBefore: 100,
+    freeAfter: 58,
+    recordPath: "/state/portage/send.db",
+    refusal: null,
+  };
+
+  // Property 32: frames and the record round-trip.
+  test("Property 32: frames and the record round-trip", async () => {
+    const { outcomeToFrame } = await import("../src/serve/frames.ts");
+    const { parseFrame } = await import("../src/serve/protocol.ts");
+    const line = JSON.stringify(outcomeToFrame(outcome as never));
+    const parsed = parseFrame(JSON.parse(line) as unknown);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok && parsed.frame.type === "sendResult") {
+      expect(parsed.frame.outcome).toEqual(outcome as never);
+    }
+
+    const { SendRecord } = await import("../src/send/record.ts");
+    const dir = await mkdtemp(join(tmpdir(), "send-round-"));
+    try {
+      const record = SendRecord.open(join(dir, "send.db"));
+      record.recordOutcome(outcome as never);
+      record.close();
+      const reopened = SendRecord.open(join(dir, "send.db"));
+      expect(reopened.readOutcome(outcome.sendId)).toEqual(outcome as never);
+      reopened.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("frame type parity", () => {
+  // Every frame writer in frames.ts is named in the desktop's FRAME_TYPES, and nothing else is.
+  test("frame type parity", async () => {
+    const frames = readFileSync(
+      new URL("../src/serve/frames.ts", import.meta.url),
+      "utf8",
+    );
+    const written = new Set(
+      [...frames.matchAll(/head\("([A-Za-z]+)"\)/g)].map((m) => m[1]!),
+    );
+    const rust = readFileSync(
+      new URL("../apps/desktop/src-tauri/src/engine.rs", import.meta.url),
+      "utf8",
+    );
+    const block = rust.match(/FRAME_TYPES[^=]*=\s*&?\[([\s\S]*?)\]/);
+    expect(block).not.toBeNull();
+    const listed = [...block![1]!.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]!);
+    expect(listed.length).toBe(22);
+    expect(new Set(listed)).toEqual(written);
+  });
+});
