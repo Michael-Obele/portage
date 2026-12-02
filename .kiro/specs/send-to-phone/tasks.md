@@ -499,7 +499,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send partition`).
     - Test: `Feature: send-to-phone, Property 1: plans and results partition their files`. The four plan counts add up to the source count. Each planned file has exactly one final state, and the state counts add up to the planned file count.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 1:"` fails, because the outcome counting does not exist in `src/send/job.ts` yet.
-  - [~] 8.16 Build the outcome counts
+  - [x] 8.16 Build the outcome counts
     - Requirements: R13.2, R13.4. Design: §4.2.
     - Files: `src/send/job.ts`.
     - Build: `countOutcomes(files)` returns one count per final state, and it throws when a file has no final state.

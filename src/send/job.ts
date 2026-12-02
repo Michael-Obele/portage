@@ -23,6 +23,7 @@ import type {
   PhoneCall,
   PhoneHash,
   PlanFile,
+  PlanVerdict,
 } from "./types.ts";
 
 /** True when every hash was read and all are the same (R9.2 to R9.4). Exit codes are not an input. */
@@ -212,6 +213,53 @@ export function leftoverPartials(files: readonly FileResult[]): string[] {
   return files.flatMap((f) =>
     f.partialRemoved === false && f.partialPath !== null ? [f.partialPath] : [],
   );
+}
+
+const FINAL_STATES: readonly FinalState[] = [
+  "verified-done",
+  "replaced",
+  "skipped-already-there",
+  "skipped-different-file",
+  "refused",
+  "could-not-read-source",
+  "could-not-read-target",
+  "missing-since-plan",
+  "failed",
+  "cancelled",
+  "not-started",
+  "copied-source-kept",
+  "in-place-not-confirmed",
+];
+
+/** The state a planned file holds before the job touches it; only copy and replace are run. */
+export function stateForVerdict(verdict: PlanVerdict): FinalState {
+  switch (verdict) {
+    case "copy":
+    case "replace":
+      return "not-started";
+    case "skip-already-there":
+      return "skipped-already-there";
+    case "skip-different-file":
+      return "skipped-different-file";
+    // R13.4 has no zero-byte state, so it is reported as refused with its reason.
+    case "skip-zero-bytes":
+    case "refuse":
+      return "refused";
+    default:
+      return verdict;
+  }
+}
+
+/** One count per final state. A file with no final state is a bug, not a zero (R13.4). */
+export function countOutcomes(
+  files: readonly Pick<FileResult, "state">[],
+): Record<FinalState, number> {
+  const counts = Object.fromEntries(FINAL_STATES.map((s) => [s, 0])) as Record<FinalState, number>;
+  for (const f of files) {
+    if (!FINAL_STATES.includes(f.state)) throw new Error("a planned file has no final state");
+    counts[f.state] += 1;
+  }
+  return counts;
 }
 
 export type FlushJudgement =
