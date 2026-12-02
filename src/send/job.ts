@@ -197,6 +197,23 @@ function describeCall(call: PhoneCall | { kind: "refused"; reason: string }, wha
   return call.reason;
 }
 
+/** A partial counts as removed only when the removal and its check both returned ok (EH-9). */
+export function cleanupPartial(
+  path: string,
+  removeResult: PhoneCall | { kind: "refused"; reason: string },
+): { removed: boolean; leftover: string | null } {
+  return removeResult.kind === "ok"
+    ? { removed: true, leftover: null }
+    : { removed: false, leftover: path };
+}
+
+/** Partials this run could not confirm removed, by path (R10.8, R13.7). */
+export function leftoverPartials(files: readonly FileResult[]): string[] {
+  return files.flatMap((f) =>
+    f.partialRemoved === false && f.partialPath !== null ? [f.partialPath] : [],
+  );
+}
+
 export type FlushJudgement =
   | { ok: true; flush: "flushed" }
   | { ok: false; flush: "failed" | "timeout"; reason: string };
@@ -266,9 +283,10 @@ export async function runFileSteps(file: PlanFile, ctx: FileContext): Promise<Fi
   }
   r.expectedSha256 = expected.sha256;
 
-  // shortcut: removal result is not checked here; cleanupPartial classifies it (8.14).
+  // Only this run's own partial is ever removed (R10.11).
   const removePartial = async () => {
-    await phone(() => ctx.adb.removePhone(ctx.targetSerial, partial, CALL_MS));
+    const gone = await phone(() => ctx.adb.removePhone(ctx.targetSerial, partial, CALL_MS));
+    r.partialRemoved = cleanupPartial(partial, gone).removed;
   };
 
   // 4. Write the partial.

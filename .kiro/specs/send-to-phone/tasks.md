@@ -489,7 +489,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `test/units.test.ts` (describe `send partial cleanup`).
     - Test: `Feature: send-to-phone, Property 20: partials are never counted, and each one is removed or listed`. Partial names never count as files, skipped entries, or done entries. Each partial is removed on failure or cancel before the rename, or listed by path when its removal is not confirmed.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 20:"` fails, because the cleanup in `src/send/job.ts` does not exist yet.
-  - [~] 8.14 Build partial cleanup and leftover listing
+  - [x] 8.14 Build partial cleanup and leftover listing
     - Requirements: R10.8, R10.12, R13.7. Design: EH-9. D7.
     - Files: `src/send/job.ts`.
     - Build: `cleanupPartial(path, removeResult)`. It removes only the run's own partial and lists the path when removal is not confirmed.
