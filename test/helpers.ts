@@ -5,12 +5,16 @@
  * `path_norm` collisions only appear on one.
  */
 
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Journal } from "../src/index/journal.ts";
 import type { DeviceInfo } from "../src/device/adb.ts";
+import { PHONE_TIMEOUT_REASON } from "../src/device/adb.ts";
+import type { FileContext } from "../src/send/job.ts";
+import type { PhoneCall, PlanFile } from "../src/send/types.ts";
 import { deviceId } from "../src/device/adb.ts";
 import type { DestinationProbe } from "../src/index/recovery.ts";
 import { diskSpaceAsync } from "../src/util/fs.ts";
@@ -211,4 +215,227 @@ export class FakeHost {
   advance(ms: number): void {
     this.clock += ms;
   }
+}
+
+export const SRC = "SRC";
+export const TGT = "TGT";
+
+const sha256Of = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+
+/**
+ * A phone-and-archive world for the send job tests: real archive bytes, an in-memory
+ * phone, and one scripted outcome per semantic step. `onEvent` runs as a step begins,
+ * so a test can cancel at an exact point.
+ */
+export function jobWorld(over: { relay?: "stream" | "temp-file"; move?: boolean; stallMs?: number } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "send-job-"));
+  const archiveRoot = join(dir, "archive");
+  const stateDir = join(dir, "state");
+  mkdirSync(archiveRoot);
+  mkdirSync(stateDir);
+  const fake = new FakeAdb();
+  const events: string[] = [];
+  const phone = new Map<string, Uint8Array>();
+  const folders = new Set<string>([`${TGT}:/sdcard/Download`, `${SRC}:/sdcard/DCIM`]);
+  const abort = new AbortController();
+  const world = {
+    dir,
+    archiveRoot,
+    stateDir,
+    fake,
+    events,
+    phone,
+    folders,
+    abort,
+    onEvent: undefined as ((kind: string) => void) | undefined,
+  };
+
+  const step = (kind: string, serial: string, path?: string, args: string[] = []) => {
+    events.push(kind);
+    world.onEvent?.(kind);
+    return fake.call(kind, serial, path, args);
+  };
+  const call = (o: ReturnType<typeof step>): PhoneCall => {
+    if (o === "deadline") return { kind: "timeout", deadlineMs: 5 };
+    if (o === "unplug") return { kind: "failed", exitCode: 1, reason: "device not found" };
+    if (o === "removal-failure") return { kind: "failed", exitCode: 1, reason: "the file is still there" };
+    if (typeof o === "object") return { kind: "failed", exitCode: o.exitCode, reason: `exit ${o.exitCode}` };
+    return { kind: "ok" };
+  };
+  const hashAnswer = (o: ReturnType<typeof step>, b: Uint8Array | undefined) => {
+    if (o === "deadline") return { kind: "unreadable" as const, reason: PHONE_TIMEOUT_REASON };
+    if (o === "unplug") return { kind: "unreadable" as const, reason: "device not found" };
+    if (typeof o === "object") return { kind: "unreadable" as const, reason: `sha256sum exited ${o.exitCode}` };
+    if (!b) return { kind: "missing" as const };
+    return { kind: "ok" as const, sha256: o === "wrong-digest" ? "f".repeat(64) : sha256Of(b) };
+  };
+  const isPartial = (p: string) => p.split("/").pop()?.startsWith(".portage-partial-") === true;
+
+  const adb = {
+    async statPhonePath(serial: string, path: string) {
+      const o = step("stat", serial, path);
+      if (o === "deadline") return { kind: "unreadable" as const, reason: PHONE_TIMEOUT_REASON };
+      const b = phone.get(`${serial}:${path}`);
+      if (b) return { kind: "file" as const, size: b.length };
+      return folders.has(`${serial}:${path}`) ? { kind: "folder" as const } : { kind: "missing" as const };
+    },
+    async mkdirOne(serial: string, path: string) {
+      const o = step("mkdir", serial, path);
+      if (o !== "ok") return call(o);
+      folders.add(`${serial}:${path}`);
+      return { kind: "created" as const };
+    },
+    async sha256Phone(serial: string, path: string) {
+      const kind = isPartial(path) ? "partial-hash" : serial === SRC ? "source-hash" : "final-hash";
+      return hashAnswer(step(kind, serial, path), phone.get(`${serial}:${path}`));
+    },
+    async push(serial: string, local: string, remote: string) {
+      const o = step("write", serial, remote, [local]);
+      if (o !== "ok" && o !== "wrong-digest") return call(o);
+      const b = new Uint8Array(readFileSync(local));
+      phone.set(`${serial}:${remote}`, o === "wrong-digest" ? b.map((x) => x ^ 0xff) : b);
+      return { kind: "ok" as const };
+    },
+    async syncPhone(serial: string) {
+      const open = [...phone.keys()].some((k) => k.startsWith(`${serial}:`) && isPartial(k));
+      return call(step(open ? "flush-1" : "flush-2", serial));
+    },
+    async renameOver(serial: string, from: string, to: string, replace: boolean) {
+      const o = step("rename", serial, to, [from, String(replace)]);
+      if (o !== "ok") return call(o);
+      const b = phone.get(`${serial}:${from}`);
+      if (!b || (!replace && phone.has(`${serial}:${to}`))) {
+        return { kind: "failed" as const, exitCode: 1, reason: "the rename did not land" };
+      }
+      phone.set(`${serial}:${to}`, b);
+      phone.delete(`${serial}:${from}`);
+      return { kind: "ok" as const };
+    },
+    async removePhone(serial: string, path: string) {
+      const kind = isPartial(path) ? "remove-partial" : serial === SRC ? "remove-source" : "remove-final";
+      const o = step(kind, serial, path);
+      if (o !== "ok") return call(o);
+      phone.delete(`${serial}:${path}`);
+      return { kind: "ok" as const };
+    },
+    async execOutStream(serial: string, path: string, signal?: AbortSignal) {
+      const o = step("relay-read", serial, path);
+      const bytes = phone.get(`${serial}:${path}`) ?? new Uint8Array(0);
+      let ctrl!: ReadableStreamDefaultController<Uint8Array>;
+      let exit!: (code: number) => void;
+      const exited = new Promise<number>((resolve) => (exit = resolve));
+      const stdout = new ReadableStream<Uint8Array>({ start: (c) => (ctrl = c) });
+      const kill = () => {
+        try {
+          ctrl.close();
+        } catch {
+          /* already closed */
+        }
+        exit(137);
+      };
+      signal?.addEventListener("abort", kill, { once: true });
+      if (o !== "byte-stall") {
+        ctrl.enqueue(bytes);
+        ctrl.close();
+        exit(typeof o === "object" ? o.exitCode : 0);
+      }
+      return { stdout, exited, kill };
+    },
+    async shellStreamIn(serial: string, command: string) {
+      const target = /cat > '(.*)'$/.exec(command)?.[1] ?? "";
+      step("write", serial, target);
+      const chunks: Uint8Array[] = [];
+      let exit!: (code: number) => void;
+      const exited = new Promise<number>((resolve) => (exit = resolve));
+      const stdin = {
+        write: (c: Uint8Array) => void chunks.push(c),
+        end: async () => {
+          phone.set(`${serial}:${target}`, new Uint8Array(Buffer.concat(chunks)));
+          exit(0);
+        },
+      };
+      return { stdin, exited, kill: () => exit(137) };
+    },
+  };
+
+  const sourceOps = (kind: "drive" | "phone") => ({
+    async stat(path: string) {
+      if (kind === "drive") {
+        try {
+          return { kind: "file" as const, size: statSync(path).size };
+        } catch {
+          return { kind: "missing" as const };
+        }
+      }
+      const b = phone.get(`${SRC}:${path}`);
+      return b ? { kind: "file" as const, size: b.length } : { kind: "missing" as const };
+    },
+    async hash(path: string) {
+      const o = step("expected-hash", kind === "drive" ? "ARCHIVE" : SRC, path);
+      let bytes: Uint8Array | undefined;
+      if (kind === "drive") {
+        try {
+          bytes = new Uint8Array(readFileSync(path));
+        } catch {
+          bytes = undefined;
+        }
+      } else bytes = phone.get(`${SRC}:${path}`);
+      return hashAnswer(o, bytes);
+    },
+  });
+
+  const planFile = (rowId: number, name: string, sourcePath: string, size: number): PlanFile => ({
+    rowId,
+    relative: name,
+    sourcePath,
+    targetPath: `/sdcard/Download/${name}`,
+    size,
+    mtime: 1,
+    verdict: "copy",
+    reason: null,
+    relay: null,
+    expectedSha256: null,
+    replaces: null,
+    foldersToCreate: [],
+  });
+
+  return Object.assign(world, {
+    /** A real archive file, and the plan row for it. */
+    driveFile(name = "a.mp4", size = 4096, fill = 0x41, rowId = 1): PlanFile {
+      const path = join(archiveRoot, name);
+      writeFileSync(path, new Uint8Array(size).fill(fill));
+      return planFile(rowId, name, path, size);
+    },
+    /** A file on the source phone, and the plan row for it. */
+    phoneFile(name = "a.mp4", size = 4096, fill = 0x41, rowId = 1): PlanFile {
+      const path = `/sdcard/DCIM/${name}`;
+      phone.set(`${SRC}:${path}`, new Uint8Array(size).fill(fill));
+      return planFile(rowId, name, path, size);
+    },
+    partials: () => [...phone.keys()].filter((k) => k.startsWith(`${TGT}:`) && isPartial(k)),
+    finalBytes: (f: PlanFile) => phone.get(`${TGT}:${f.targetPath}`),
+    async ctx(source: "drive" | "phone", extra: Partial<FileContext> = {}): Promise<FileContext> {
+      const { PhoneBreaker } = await import("../src/send/job.ts");
+      let n = 0;
+      return {
+        adb: adb as unknown as FileContext["adb"],
+        sourceOps: sourceOps(source),
+        source: source === "drive" ? { kind: "drive" } : { kind: "phone", serial: SRC },
+        targetSerial: TGT,
+        archiveRoot,
+        stateDir,
+        relay: over.relay ?? "temp-file",
+        move: over.move ?? false,
+        signal: abort.signal,
+        breaker: new PhoneBreaker(),
+        stallMs: over.stallMs ?? 5_000,
+        hostRoom: async () => ({ ok: true }),
+        randomChars: () => String(++n).padStart(8, "0"),
+        onBytes: () => {},
+        now: () => Date.now(),
+        ...extra,
+      };
+    },
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  });
 }

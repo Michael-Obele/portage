@@ -3482,3 +3482,83 @@ describe("send breakers", () => {
     }
   });
 });
+
+describe("send file order", () => {
+  const COPY = ["expected-hash", "write", "partial-hash", "flush-1", "rename", "flush-2"];
+  const PHONE_COPY = ["expected-hash", "relay-read", "write", "partial-hash", "flush-1", "rename", "flush-2"];
+
+  test("Feature: send-to-phone, Property 17: each file runs in the fixed order, and nothing reaches the final name early (copy)", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld } = await import("./helpers.ts");
+    for (const source of ["drive", "phone"] as const) {
+      const w = jobWorld();
+      try {
+        const file = source === "drive" ? w.driveFile() : w.phoneFile();
+        const result = await runFileSteps(file, await w.ctx(source));
+        expect(w.events).toEqual(source === "drive" ? COPY : PHONE_COPY);
+        expect(result.state).toBe("verified-done");
+        expect(result.flushOutcome).toBe("flushed");
+        expect(w.finalBytes(file)).toEqual(new Uint8Array(file.size).fill(0x41));
+        expect(w.partials()).toEqual([]);
+      } finally {
+        w.cleanup();
+      }
+    }
+  });
+
+  test("Feature: send-to-phone, Property 17: nothing is renamed before the partial hash matches and flush 1 returns ok", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld, seededCases } = await import("./helpers.ts");
+    const cases: (() => Promise<void>)[] = [];
+    seededCases(17, 60, (rng) => {
+      const source = rng.pick(["drive", "phone"] as const);
+      const fail = rng.pick([
+        null,
+        ["write", { exitCode: 1 }],
+        ["partial-hash", "wrong-digest"],
+        ["partial-hash", "deadline"],
+        ["flush-1", { exitCode: 1 }],
+        ["flush-1", "deadline"],
+        ["rename", { exitCode: 1 }],
+      ] as const);
+      cases.push(async () => {
+        const w = jobWorld();
+        try {
+          if (fail) w.fake.setOutcome(fail[0], fail[1]);
+          const file = source === "drive" ? w.driveFile() : w.phoneFile();
+          const result = await runFileSteps(file, await w.ctx(source));
+          const at = (k: string) => w.events.indexOf(k);
+          if (w.events.includes("rename")) {
+            expect(at("partial-hash")).toBeGreaterThan(-1);
+            expect(at("partial-hash")).toBeLessThan(at("flush-1"));
+            expect(at("flush-1")).toBeLessThan(at("rename"));
+          }
+          if (fail && ["write", "partial-hash", "flush-1"].includes(fail[0])) {
+            expect(w.events.includes("rename")).toBe(false);
+            expect(w.finalBytes(file)).toBeUndefined();
+          }
+          if (fail) expect(result.state).not.toBe("verified-done");
+          else expect(result.state).toBe("verified-done");
+        } finally {
+          w.cleanup();
+        }
+      });
+    });
+    for (const run of cases) await run();
+  });
+
+  test("Feature: send-to-phone, Property 17: a move continues with fresh hashes and the source removal (move)", async () => {
+    const { runFileSteps } = await import("../src/send/job.ts");
+    const { jobWorld, SRC } = await import("./helpers.ts");
+    const w = jobWorld({ move: true });
+    try {
+      const file = w.phoneFile();
+      const result = await runFileSteps(file, await w.ctx("phone"));
+      expect(w.events).toEqual([...PHONE_COPY, "final-hash", "source-hash", "remove-source"]);
+      expect(result.state).toBe("verified-done");
+      expect(w.phone.has(`${SRC}:${file.sourcePath}`)).toBe(false);
+    } finally {
+      w.cleanup();
+    }
+  });
+});

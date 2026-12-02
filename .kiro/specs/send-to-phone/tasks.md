@@ -464,7 +464,7 @@ The flush functions (1.9 and 1.10) are not needed, because sends write only to p
     - Files: `src/send/job.ts`.
     - Build: class `PhoneBreaker` per job. Archive calls keep using durability's breaker, so phone calls never touch it.
     - Done when: `bun test --preload ./scripts/preload.ts test/units.test.ts -t "Property 5:"` passes.
-  - [~] 8.9 Write the copy and move order tests (red)
+  - [x] 8.9 Write the copy and move order tests (red)
     - Requirements: R9.1, R10.1, R10.3 to R10.5, R16.1. Design: §2.3, U-ORDER. D5, D17. Property 17.
     - Files: `test/units.test.ts` (describe `send file order`).
     - Test: `Feature: send-to-phone, Property 17: each file runs in the fixed order, and nothing reaches the final name early`. With a recording `FakeAdb`, a copy follows: expected hash, write, partial hash, flush 1, rename, flush 2, done. A move continues with a fresh final hash, a fresh source hash, and the source removal. No final-name write happens before the partial hash matches and flush 1 returns ok.
