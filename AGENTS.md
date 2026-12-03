@@ -7,7 +7,7 @@ Rules and hard-won facts for working in this repo. Read this before touching cod
 Portage moves a phone's downloads onto an archive drive, verifies every byte, and
 reclaims space on that drive. **The product is the desktop app (`apps/desktop/`)
 plus `scripts/apull.sh`.** There is no CLI and no TUI — both were deleted on
-2026-11-17. Windows and Apple are future work; nothing is built for them today.
+2026-11-17. Apple is future work. Windows is built in CI but has no real phone/drive journey yet.
 
 `dist/portage` is not a user tool: it is the engine the app spawns as a sidecar
 and speaks a JSON line protocol with (one request per line in, one frame per line
@@ -15,7 +15,7 @@ out). `dist/portage-scan` is a Rust helper the engine spawns.
 
 ## Their rules (the owner's words, paraphrased)
 
-1. **Terse comments.** Explain *why*, never *what*. The contract is
+1. **Terse comments.** Explain _why_, never _what_. The contract is
    [Comments](#comments) below, and `bun run comments` fails when it is broken.
 2. **No demo for a finished product.** A gate that was not run is a failed gate.
    Screens must be exercised, not eyeballed once.
@@ -36,7 +36,7 @@ default: a new comment replaces, it never accumulates. `bun run comments`
 enforces the hard limits and fails on any violation. It skips tracked-file
 non-sources: `src/scan` (CI-frozen) and the generated `components/ui`.
 
-1. **File header ≤ 6 lines.** What the file *is*, plus the one constraint a
+1. **File header ≤ 6 lines.** What the file _is_, plus the one constraint a
    reader must know before editing it. No history, no benchmark tables, no
    protocol dumps, no JSON examples, no rationale essay — those live in `docs/`
    or in [Traps](#traps-each-one-cost-real-time). Six is a ceiling, not a target.
@@ -83,7 +83,7 @@ cd apps/desktop && bun run build && bun run ui:sweep   # 9-step headless journey
   `portage-scan`.
 - **`#lib/*` resolves per package**: `./src/*` at the root, `./src/lib/*` in
   `apps/desktop`. A `#lib` import inside a desktop file that the root tests import
-  would load the *engine's* module. Two files cross that boundary; both must stay
+  would load the _engine's_ module. Two files cross that boundary; both must stay
   import-free (`test/units.test.ts` guards it).
 - **ntfs-3g charges by path component.** One folder holds a 462-segment chain. A
   full-path walk took **175 s**; a `chdir` walk of the same tree took **4.1 s**.
@@ -99,6 +99,8 @@ cd apps/desktop && bun run build && bun run ui:sweep   # 9-step headless journey
 - **`cargo clippy -D warnings` rejects `assert!(CONST > n)`**; use
   `const _: () = assert!(..)`.
 - **Never `console.log` in the engine** — stdout is the protocol.
+- **Windows CI sidecar placeholders need `.exe`**: `portage-<triple>.exe` and `portage-scan-<triple>.exe`; `tauri-build` copies each one at compile time.
+- **`upload-artifact@v4` artifacts are immutable**: parallel Linux and Windows jobs must use distinct names; download with a pattern and `merge-multiple: true`.
 
 ## Driving the real app (tauri MCP)
 

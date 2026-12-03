@@ -31,7 +31,7 @@ Back to [README](./README.md) · Spec: [docs/](./docs/README.md) · Milestones: 
 
 The CLI (`src/cli/`) and the terminal UI (`src/tui/`) were **removed**. There is
 one product surface — the desktop app — plus `scripts/apull.sh` for a bare pull.
-Windows and Apple come later; nothing here is built for them yet.
+Windows is built in CI (NSIS `*-setup.exe`) but has no real phone/drive journey yet; Apple remains unstarted.
 
 What survived the removal because the wire needs it, moved under `src/serve/`:
 the run view model (`view.svelte.ts`), the transfer sink, the run loop, the
@@ -72,6 +72,7 @@ describe a surface that no longer exists, and their tests were deleted with it.
 
 **Still open**
 
+- `[!]` Windows installer builds in CI; no Windows hardware, so pull/verify, drive discovery and reclaim are unproven there.
 - `[~]` Real-drive whole-drive **scan** is proven (35,057 files in 6.6 s). Still open: whole-drive → move → empty → `df` delta, because of the `dest_root` limit below.
 - `[x]` Real Tauri window driven: `driver_session` + `webview_*` worked once the debug shell was rebuilt with `TAURI_CONFIG` disabling the CSP (an async launch of the built binary needed that; `--config` alone did not).
 - `[ ]` **A duplicate outside `dest_root` cannot be moved.** A whole-drive scan of the mount lists groups `applySelection` refuses ("outside dest_root"). Widening the gate to the mount is a security-posture decision.

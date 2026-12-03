@@ -128,14 +128,25 @@ export interface LoadOptions {
   env?: Record<string, string | undefined>;
 }
 
+export function userConfigPath(
+  env: Record<string, string | undefined>,
+  home: string,
+  platform = process.platform,
+): string {
+  if (platform === "win32")
+    return join(
+      env.APPDATA || join(env.USERPROFILE || home, "AppData", "Roaming"),
+      "portage", CONFIG_FILENAME);
+  return join(home, ".config", "portage", CONFIG_FILENAME);
+}
+
 export async function loadConfig(
   opts: LoadOptions = {},
 ): Promise<ResolvedConfig> {
   const env = opts.env ?? Bun.env;
   const origins: Record<string, string> = {};
-  const home = Bun.env.HOME ?? ".";
-  const userPath =
-    opts.configPath ?? join(home, ".config", "portage", CONFIG_FILENAME);
+  const home = Bun.env.HOME ?? Bun.env.USERPROFILE ?? ".";
+  const userPath = opts.configPath ?? userConfigPath(env, home);
 
   // --- layer 5: defaults -----------------------------------------------------
   let config = DEFAULT_CONFIG;

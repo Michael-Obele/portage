@@ -5,7 +5,7 @@
  */
 
 import { join } from "node:path";
-import { diskSpaceAsync, isDirectory, readMount, withTimeout } from "#lib/util/fs.ts";
+import { diskSpaceAsync, isDirectory, readMount, withTimeout, windowsMountOptions } from "#lib/util/fs.ts";
 import type { SpawnFn } from "#lib/util/spawn.ts";
 
 /** One row of `lsblk` output, before any judgement about whether it is useful. */
@@ -146,6 +146,39 @@ export const LSBLK_ARGS = [
   "NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,TRAN,TYPE",
 ];
 
+export const WINDOWS_DISKS_ARGS = [
+  "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+  "Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,VolumeName,Size,FreeSpace,DriveType,FileSystem | ConvertTo-Json -Compress",
+];
+
+export function parseWindowsDisks(json: string): RawBlock[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  const out: RawBlock[] = [];
+  for (const row of rows) {
+    if (row === null || typeof row !== "object") continue;
+    const r = row as Record<string, unknown>;
+    const id = typeof r.DeviceID === "string" ? r.DeviceID : "";
+    if (!/^[A-Za-z]:$/.test(id)) continue;
+    out.push({
+      name: id.slice(0, -1),
+      label: typeof r.VolumeName === "string" && r.VolumeName ? r.VolumeName : null,
+      fstype: typeof r.FileSystem === "string" && r.FileSystem ? r.FileSystem : null,
+      size: String(r.Size ?? ""),
+      mountpoint: `${id}\\`,
+      rm: r.DriveType === 2,
+      tran: null,
+      type: "part",
+    });
+  }
+  return out;
+}
+
 /** `fuseblk` is how ntfs-3g presents itself to the kernel; `ntfs3` is in-kernel. */
 export function driverName(fsType: string): string {
   return fsType === "fuseblk" ? "ntfs-3g" : fsType;
@@ -177,6 +210,7 @@ export async function isPortageDrive(mountPoint: string): Promise<boolean> {
 export interface ListVolumesOptions {
   /** Defaults to the real `.portage` probe. */
   isPortageDrive?: (mountPoint: string) => Promise<boolean>;
+  platform?: string;
 }
 
 /** Every mounted volume worth offering, enriched for display and for safety. */
@@ -185,6 +219,31 @@ export async function listVolumes(
   options: ListVolumesOptions = {},
 ): Promise<Volume[]> {
   const probePortage = options.isPortageDrive ?? isPortageDrive;
+  if ((options.platform ?? process.platform) === "win32") {
+    const res = await spawn(WINDOWS_DISKS_ARGS, { timeoutMs: 10_000 });
+    if (res.code !== 0) return [];
+    const volumes: Volume[] = [];
+    for (const block of parseWindowsDisks(res.stdout)) {
+      if (!isRealVolume(block)) continue;
+      const mountPoint = block.mountpoint as string;
+      const space = await diskSpaceAsync(spawn, mountPoint, 3_000, "win32");
+      const options = await windowsMountOptions(mountPoint, 3_000);
+      volumes.push({
+        device: mountPoint,
+        label: block.label,
+        mountPoint,
+        fsType: block.fstype as string,
+        driver: driverName(block.fstype as string),
+        totalBytes: space?.total ?? 0,
+        freeBytes: space?.free ?? 0,
+        removable: block.rm,
+        transport: block.tran,
+        readOnly: options === "ro",
+        isPortageDrive: await withTimeout(probePortage(mountPoint), 3_000, false),
+      });
+    }
+    return volumes;
+  }
   const res = await spawn(LSBLK_ARGS, { timeoutMs: 10_000 });
   if (res.code !== 0) return [];
 

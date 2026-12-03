@@ -65,6 +65,7 @@ export function scannerCandidates(): string[] {
 
   const exeDir = dirname(process.execPath);
   found.push(join(exeDir, "portage-scan"));
+  found.push(join(exeDir, "portage-scan.exe"));
   // The staged sidecar carries the target triple in its filename.
   try {
     for (const name of readdirSync(exeDir)) {
@@ -76,7 +77,9 @@ export function scannerCandidates(): string[] {
 
   const cwd = process.cwd();
   found.push(join(cwd, "crates", "portage-scan", "target", "release", "portage-scan"));
+  found.push(join(cwd, "crates", "portage-scan", "target", "release", "portage-scan.exe"));
   found.push(join(cwd, "crates", "portage-scan", "target", "debug", "portage-scan"));
+  found.push(join(cwd, "crates", "portage-scan", "target", "debug", "portage-scan.exe"));
   return found;
 }
 

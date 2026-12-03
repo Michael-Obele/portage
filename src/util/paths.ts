@@ -55,29 +55,44 @@ export function extname(p: string): string {
   return bunExtname(p).toLowerCase();
 }
 
+const slash = (p: string, platform = process.platform): string =>
+  platform === "win32" ? p.replace(/\\/g, "/") : p;
+
 /**
  * Resolve `rel` under `root`, refusing anything that escapes — the guard that
  * makes "never delete outside dest_root" enforceable: a `..` or an outward
  * symlink returns null before a byte moves.
  */
-export function resolveInside(root: string, rel: string): string | null {
+export function resolveInside(
+  root: string,
+  rel: string,
+  platform = process.platform,
+): string | null {
   if (rel.includes("\0")) return null;
-  const rootAbs = root.replace(/\/+$/, "");
-  const combined = rel.startsWith("/") ? rel : `${rootAbs}/${rel}`;
+  const rootAbs = slash(root, platform).replace(/\/+$/, "");
+  const internalRoot = platform === "win32" ? `/${rootAbs}` : rootAbs;
+  const target = slash(rel, platform);
+  const absolute = platform === "win32" && /^[A-Za-z]:[\\/]/.test(target);
+  const combined = absolute
+    ? `/${target}`
+    : target.startsWith("/") ? target : `${internalRoot}/${target}`;
 
   // Normalise `.`/`..` lexically — no filesystem access, so a symlink can't lie.
   const out: string[] = [];
   for (const seg of combined.split("/")) {
     if (seg === "" || seg === ".") continue;
+    if (platform === "win32" && /[. ]$/.test(seg) && seg !== "..") return null;
     if (seg === "..") {
-      if (out.length === 0) return null; // escaped the root
+      if (out.length === 0) return null;
       out.pop();
       continue;
     }
     out.push(seg);
   }
-  const resolved = `/${out.join("/")}`;
-  if (resolved !== rootAbs && !resolved.startsWith(`${rootAbs}/`)) return null;
+  const resolved = platform === "win32" ? out.join("/") : `/${out.join("/")}`;
+  const key = (p: string): string => (platform === "win32" ? p.toLowerCase() : p);
+  if (key(resolved) !== key(rootAbs) && !key(resolved).startsWith(`${key(rootAbs)}/`))
+    return null;
   return resolved;
 }
 

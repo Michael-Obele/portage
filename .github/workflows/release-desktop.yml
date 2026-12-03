@@ -110,8 +110,48 @@ jobs:
       - name: Upload the installers
         uses: actions/upload-artifact@v4
         with:
-          name: portage-desktop-${{ github.sha }}
+          name: portage-desktop-linux-${{ github.sha }}
           if-no-files-found: error
           path: |
             apps/desktop/src-tauri/target/release/bundle/deb/*.deb
             apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+  build-windows:
+    name: bundle (nsis setup.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install engine dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: bun install --frozen-lockfile
+
+      - name: Bundle the app
+        working-directory: apps/desktop
+        run: bun x tauri build --bundles nsis -v
+
+      - name: Smoke-check the sidecars
+        shell: bash
+        run: |
+          triple=$(rustc --print host-tuple)
+          apps/desktop/src-tauri/binaries/portage-$triple.exe --version
+          apps/desktop/src-tauri/binaries/portage-scan-$triple.exe --version
+
+      - name: Smoke-check the compiled engine
+        run: bun test --preload ./scripts/preload.ts test/windows-smoke.test.ts
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: portage-desktop-windows-${{ github.sha }}
+          if-no-files-found: error
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe

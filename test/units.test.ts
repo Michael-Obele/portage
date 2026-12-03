@@ -39,7 +39,8 @@ import {
   truncateMiddle,
   isMarkerFile,
 } from "../src/util/paths.ts";
-import { loadConfig, coerceConfigValue } from "../src/config/load.ts";
+import { loadConfig, coerceConfigValue, userConfigPath } from "../src/config/load.ts";
+import { sendRecordPath } from "../src/send/record.ts";
 import { DEFAULT_CONFIG } from "../src/config/schema.ts";
 import { PendingRegister } from "../src/serve/pending.ts";
 // The desktop app cannot import from `src/`, so `localDayKey` exists twice. This
@@ -4583,5 +4584,54 @@ describe("frame type parity", () => {
     const listed = [...block![1]!.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]!);
     expect(listed.length).toBe(22);
     expect(new Set(listed)).toEqual(written);
+  });
+});
+
+describe("Windows path seams", () => {
+  test("user config comes from APPDATA on Windows", () => {
+    expect(
+      userConfigPath(
+        { APPDATA: "C:\\Users\\me\\AppData\\Roaming" },
+        "C:\\Users\\me",
+        "win32",
+      ).replace(/\\/g, "/"),
+    ).toBe("C:/Users/me/AppData/Roaming/portage/config.toml");
+  });
+
+  test("send record comes from LOCALAPPDATA on Windows", () => {
+    expect(
+      sendRecordPath(
+        { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" },
+        "C:\\Users\\me",
+        "win32",
+      ).replace(/\\/g, "/"),
+    ).toBe("C:/Users/me/AppData/Local/portage/send.db");
+  });
+
+  test("resolveInside accepts a drive root and folds NTFS case", () => {
+    expect(resolveInside("C:\\Media\\Anime", "Ep/a.mkv", "win32")).toBe(
+      "C:/Media/Anime/Ep/a.mkv",
+    );
+    expect(resolveInside("C:\\MEDIA\\Anime", "ep/a.mkv", "win32")).toBe(
+      "C:/MEDIA/Anime/ep/a.mkv",
+    );
+  });
+
+  test("resolveInside refuses escapes from a drive root", () => {
+    expect(resolveInside("C:\\Media\\Anime", "..\\secret.mkv", "win32")).toBeNull();
+    expect(resolveInside("C:\\Media\\Anime", "D:/secret.mkv", "win32")).toBeNull();
+    expect(resolveInside("C:\\Media\\Anime", "Ep/.. /secret.mkv", "win32")).toBeNull();
+  });
+
+  test("an absolute path inside the drive root stays inside", () => {
+    expect(resolveInside("C:\\Media\\Anime", "C:\\Media\\Anime\\Ep\\a.mkv", "win32")).toBe(
+      "C:/Media/Anime/Ep/a.mkv",
+    );
+  });
+
+  test("a Linux backslash stays a name character", () => {
+    expect(resolveInside("/media/anime", "a\\b.mkv", "linux")).toBe(
+      "/media/anime/a\\b.mkv",
+    );
   });
 });

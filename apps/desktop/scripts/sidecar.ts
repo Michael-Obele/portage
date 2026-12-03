@@ -9,7 +9,9 @@ import { dirname, join, resolve } from 'node:path';
 
 const appRoot = dirname(import.meta.dir);
 const repoRoot = resolve(appRoot, '..', '..');
-const built = join(repoRoot, 'dist', 'portage');
+const windows = process.platform === 'win32';
+const ext = windows ? '.exe' : '';
+const built = join(repoRoot, 'dist', windows ? 'portage.exe' : 'portage');
 const stagedDir = join(appRoot, 'src-tauri', 'binaries');
 
 function fail(message: string): never {
@@ -47,9 +49,9 @@ if (triple === '') {
 }
 
 mkdirSync(stagedDir, { recursive: true });
-const staged = join(stagedDir, `portage-${triple}`);
+const staged = join(stagedDir, `portage-${triple}${ext}`);
 await Bun.write(staged, Bun.file(built));
-chmodSync(staged, 0o755);
+if (!windows) chmodSync(staged, 0o755);
 
 console.log(`sidecar: staged ${staged} (${statSync(staged).size} bytes)`);
 console.log('sidecar: externalBin stays "binaries/portage", with no triple');
@@ -62,15 +64,15 @@ if (process.env.SKIP_BUILD !== '1') {
 	run(['bun', 'run', 'build:scanner'], repoRoot);
 }
 
-const scannerBuilt = join(repoRoot, 'dist', 'portage-scan');
+const scannerBuilt = join(repoRoot, 'dist', windows ? 'portage-scan.exe' : 'portage-scan');
 if (!existsSync(scannerBuilt)) {
 	fail(
 		`${scannerBuilt} is missing; run \`bun run build:scanner\` (needs cargo), or unset SKIP_BUILD=1`
 	);
 }
-const scannerStaged = join(stagedDir, `portage-scan-${triple}`);
+const scannerStaged = join(stagedDir, `portage-scan-${triple}${ext}`);
 await Bun.write(scannerStaged, Bun.file(scannerBuilt));
-chmodSync(scannerStaged, 0o755);
+if (!windows) chmodSync(scannerStaged, 0o755);
 
 console.log(`sidecar: staged ${scannerStaged} (${statSync(scannerStaged).size} bytes)`);
 console.log('sidecar: externalBin is "binaries/portage" + "binaries/portage-scan", no triples');

@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { scanDuplicates } from "../src/dedupe/index.ts";
 import { globIo, isExcludedRelative, scannerIo, type ScanIo } from "../src/dedupe/scan-io.ts";
@@ -79,6 +79,12 @@ describe("scannerCandidates", () => {
     const candidates = scannerCandidates();
     expect(candidates.some((path) => path.includes("crates/portage-scan/target"))).toBe(true);
     expect(candidates.some((path) => path.endsWith("/portage-scan"))).toBe(true);
+  });
+
+  test("it looks for the Windows scanner next to the engine", () => {
+    const candidates = scannerCandidates();
+    expect(candidates).toContain(join(dirname(process.execPath), "portage-scan.exe"));
+    expect(candidates.some((path) => path.endsWith("/target/release/portage-scan.exe"))).toBe(true);
   });
 });
 

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   diskSpaceAsync,
+  statfsDiskSpace,
   withTimeout,
 } from "../src/util/fs.ts";
 import {
@@ -12,6 +13,7 @@ import {
   isRealVolume,
   listVolumes,
   parseLsblk,
+  parseWindowsDisks,
 } from "../src/device/volumes.ts";
 import type { SpawnFn } from "../src/util/spawn.ts";
 
@@ -253,4 +255,38 @@ describe("bounded probes", () => {
     const bad = async () => ({ code: 1, stdout: "", stderr: "", durationMs: 1 });
     expect(await diskSpaceAsync(bad, "/x")).toBeNull();
   });
+});
+
+test("windows logical disks parse without lsblk", () => {
+  const disks = JSON.stringify([
+    { DeviceID: "C:", VolumeName: "OS", Size: 100, FreeSpace: 20, DriveType: 3, FileSystem: "NTFS" },
+    { DeviceID: "E:", VolumeName: "ARCHIVE", Size: 200, FreeSpace: 50, DriveType: 2, FileSystem: "exFAT" },
+  ]);
+  expect(parseWindowsDisks(disks).map((b) => b.name)).toEqual(["C", "E"]);
+  expect(parseWindowsDisks(disks).map((b) => b.rm)).toEqual([false, true]);
+});
+
+test("listVolumes uses the Windows disk probe when told to", async () => {
+  const disks = JSON.stringify([
+    { DeviceID: "C:", VolumeName: "OS", Size: 100, FreeSpace: 20, DriveType: 3, FileSystem: "NTFS" },
+  ]);
+  const spawn: SpawnFn = async (cmd) =>
+    cmd[0] === "powershell.exe"
+      ? { code: 0, stdout: disks, stderr: "", durationMs: 1 }
+      : { code: 1, stdout: "", stderr: "", durationMs: 1 };
+  const volumes = await listVolumes(spawn, {
+    platform: "win32",
+    isPortageDrive: async () => false,
+  });
+  expect(volumes.map((v) => [v.device, typeof v.readOnly, v.removable])).toEqual([
+    ["C:\\", "boolean", false],
+  ]);
+});
+
+test("statfsDiskSpace reads bytes from a real directory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "portage-statfs-"));
+  const space = await statfsDiskSpace(root);
+  expect(space).not.toBeNull();
+  expect(space!.total).toBeGreaterThan(0);
+  expect(space!.free).toBeGreaterThanOrEqual(0);
 });

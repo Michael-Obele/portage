@@ -98,8 +98,9 @@ jobs:
       - name: Download the installers
         uses: actions/download-artifact@v4
         with:
-          name: portage-desktop-${{ github.sha }}
+          pattern: portage-desktop-*-${{ github.sha }}
           path: installers
+          merge-multiple: true
 
       - name: Tag, release and attach the installers
         env:
@@ -113,8 +114,9 @@ jobs:
           # prevent, so refuse one outright.
           deb="$(find installers -type f -name '*.deb' | head -1)"
           appimage="$(find installers -type f -name '*.AppImage' | head -1)"
-          if [ -z "$deb" ] || [ -z "$appimage" ]; then
-            echo "the bundle produced no deb or no AppImage; nothing is tagged"
+          exe="$(find installers -type f -name '*-setup.exe' | head -1)"
+          if [ -z "$deb" ] || [ -z "$appimage" ] || [ -z "$exe" ]; then
+            echo "the bundle produced no deb, no AppImage or no setup.exe; nothing is tagged"
             exit 1
           fi
 
@@ -137,13 +139,14 @@ jobs:
             git push origin "${TAG}"
           fi
 
+          files=("$deb" "$appimage" "$exe")
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "$deb" "$appimage" --clobber
+            gh release upload "${TAG}" "${files[@]}" --clobber
           else
             gh release create "${TAG}" --title "${TAG}" --notes-file /tmp/notes.md \
-              "$deb" "$appimage"
+              "${files[@]}"
           fi
-          echo "Published ${TAG} with both installers." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published ${TAG} with Linux and Windows installers." >> "$GITHUB_STEP_SUMMARY"
 
       # release-please treats a merged release PR still labelled `pending` as an
       # unreleased version, and refuses to propose the next one while it sees

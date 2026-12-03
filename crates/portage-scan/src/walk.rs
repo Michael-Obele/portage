@@ -708,6 +708,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn a_name_that_is_not_utf8_is_reported_rather_than_mangled() {
         // A lossy name would produce a path that does not exist, so the file is
         // skipped AND counted: "0 duplicates" must not describe an unread tree.

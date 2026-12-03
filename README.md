@@ -8,7 +8,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6)](https://www.typescriptlang.org/)
 [![Tests](https://img.shields.io/badge/tests-800%20passing-2ea44f)](#build-and-develop)
 [![Desktop](https://img.shields.io/badge/desktop-Tauri%20%2B%20SvelteKit-2ea44f)](#desktop-app)
-[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)](#what-it-does-not-do)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-blueviolet)](#what-it-does-not-do)
 
 <sub>
 <a href="#the-contract">The contract</a> ·
@@ -237,10 +237,9 @@ A Tauri window over the same engine, for when a terminal dashboard is not what
 you want to look at. The engine ships inside the app as a sidecar, so installing
 the `.deb` and opening it from the menu is the whole setup.
 
-```bash
-# download from the latest release, then:
-sudo dpkg -i Portage_<version>_amd64.deb
-```
+Linux: `sudo dpkg -i Portage_<version>_amd64.deb`.
+Windows: run `Portage_<version>_x64-setup.exe`; the installer is unsigned, so
+SmartScreen will warn until signing is configured.
 
 It shows the same numbers as the Transfer screen because it reads the same state: two
 labelled rates, an ETA that stays blank until it can be honest, and a proof strip
@@ -306,7 +305,9 @@ afternoon.
   merge two different episodes, so it stays in the backlog instead of the code.
 - **Local drive only.** A network destination needs a different durability
   story.
-- **Linux and macOS only**, because it is built on `adb` and `find`.
+- **Linux today; Windows builds in CI.** macOS is not packaged. Windows uses
+  stored-drive queries instead of `lsblk`/`findmnt`, and an unprovable
+  read-only state is reported as unknown rather than writable.
 
 ## Build and develop
 

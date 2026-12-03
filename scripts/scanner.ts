@@ -9,8 +9,10 @@ import { dirname, join, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dir, '..');
 const crateDir = join(repoRoot, 'crates', 'portage-scan');
-const built = join(crateDir, 'target', 'release', 'portage-scan');
-const staged = join(repoRoot, 'dist', 'portage-scan');
+const windows = process.platform === 'win32';
+const ext = windows ? '.exe' : '';
+const built = join(crateDir, 'target', 'release', `portage-scan${ext}`);
+const staged = join(repoRoot, 'dist', `portage-scan${ext}`);
 
 function fail(message: string): never {
 	console.error(`scanner: ${message}`);
@@ -36,7 +38,7 @@ if (!existsSync(built)) {
 
 mkdirSync(dirname(staged), { recursive: true });
 copyFileSync(built, staged);
-chmodSync(staged, 0o755);
+if (!windows) chmodSync(staged, 0o755);
 
 // The version the engine will report on Doctor, read from the binary itself so a
 // stale copy cannot claim to be current.

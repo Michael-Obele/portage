@@ -234,7 +234,51 @@ jobs:
         run: cargo fmt --check
 
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --features unix-bench -- -D warnings
 
       - name: Test
-        run: cargo test
+        run: cargo test --features unix-bench
+
+  windows:
+    name: windows (engine + shell + scanner)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install engine dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+      - name: Engine checks
+        shell: bash
+        run: |
+          bun run typecheck
+          bun run comments
+          bun run test
+          bun run build
+          bun run build:scanner
+      - name: Tauri shell placeholders
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          triple=$(rustc --print host-tuple)
+          touch "apps/desktop/src-tauri/binaries/portage-$triple.exe"
+          touch "apps/desktop/src-tauri/binaries/portage-scan-$triple.exe"
+      - name: Tauri shell checks
+        shell: bash
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+      - name: Scanner checks
+        shell: bash
+        working-directory: crates/portage-scan
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test

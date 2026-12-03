@@ -13,11 +13,16 @@ import { preconditionError } from "#lib/util/errors.ts";
 
 import type { SendOutcome } from "./types.ts";
 
-/** Pure. XDG state directory, or `~/.local/state` when `XDG_STATE_HOME` is unset. */
+/** Pure. XDG state directory, or the Windows local app-data tree. */
 export function sendRecordPath(
   env: Record<string, string | undefined>,
   home: string,
+  platform = process.platform,
 ): string {
+  if (platform === "win32")
+    return join(
+      env.LOCALAPPDATA || join(env.USERPROFILE || home, "AppData", "Local"),
+      "portage", "send.db");
   const state = env.XDG_STATE_HOME || join(home, ".local", "state");
   return join(state, "portage", "send.db");
 }

@@ -5,7 +5,7 @@
  * prefer the async, deadline-bound variants on drive paths.
  */
 
-import { mkdir, stat as statPath } from "node:fs/promises";
+import { mkdir, open, stat as statPath, statfs, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { SpawnFn } from "#lib/util/spawn.ts";
@@ -20,6 +20,15 @@ export interface DiskSpace {
  * which has a deadline and kills the child: a synchronous `df` on a wedged mount
  * would block the whole event loop.
  */
+export async function statfsDiskSpace(path: string): Promise<DiskSpace | null> {
+  try {
+    const stats = await statfs(path);
+    return { total: stats.blocks * stats.bsize, free: stats.bavail * stats.bsize };
+  } catch {
+    return null;
+  }
+}
+
 export async function diskSpaceAsync(
   spawn: (cmd: string[], opts?: { timeoutMs?: number }) => Promise<{
     code: number;
@@ -27,7 +36,9 @@ export async function diskSpaceAsync(
   }>,
   path: string,
   timeoutMs = 3_000,
+  platform = process.platform,
 ): Promise<DiskSpace | null> {
+  if (platform === "win32") return withTimeout(statfsDiskSpace(path), timeoutMs, null);
   const res = await spawn(["df", "-B1", "--output=size,avail", path], {
     timeoutMs,
   });
@@ -48,6 +59,30 @@ export type MountState =
   | { kind: "not-mounted" }
   | { kind: "unreadable"; reason: string };
 
+/** fs.access on a Windows directory cannot prove it is writable; one byte can. */
+async function windowsWriteProbe(path: string): Promise<boolean> {
+  const name = `.portage-write-probe-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const file = join(path, name);
+  try {
+    const handle = await open(file, "wx");
+    await handle.writeFile("x");
+    await handle.close();
+    await unlink(file);
+    return true;
+  } catch {
+    await unlink(file).catch(() => {});
+    return false;
+  }
+}
+
+/** Windows has no findmnt; fail closed unless a short write succeeds. */
+export async function windowsMountOptions(
+  path: string,
+  timeoutMs = 3_000,
+): Promise<string> {
+  return (await withTimeout(windowsWriteProbe(path), timeoutMs, false)) ? "rw" : "ro";
+}
+
 const unescapeMount = (field: string): string =>
   field.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
@@ -61,7 +96,15 @@ export async function readMount(
   spawn: SpawnFn,
   path: string,
   timeoutMs = 3_000,
+  platform = process.platform,
 ): Promise<MountState> {
+  if (platform === "win32")
+    return {
+      kind: "mounted",
+      fsType: "unknown",
+      options: await windowsMountOptions(path, timeoutMs),
+      target: path,
+    };
   const res = await spawn(
     ["findmnt", "-rno", "FSTYPE,OPTIONS,TARGET", "--target", path],
     { timeoutMs },
