@@ -203,10 +203,10 @@
 	Skip to content
 </a>
 
-<!-- `h-full`, not `h-dvh`: `dvh` depends on a WebKit resize recalculation that
-     can lag, leaving the shell at the old height. `height: 100%` walks the
-     definite chain (`html` and `body` are both `height: 100%` in layout.css). -->
-<div class="flex h-full flex-col overflow-hidden bg-background text-foreground">
+<!-- Pinned to the viewport, not `h-full`: WebKitGTK can resolve a percentage
+     height short after a resize, leaving the shell above empty space and the
+     rail too short to show its links. `inset-0` has no chain to lag. -->
+<div class="fixed inset-0 flex flex-col overflow-hidden bg-background text-foreground">
 	<!-- The drag strip. Controls inside it opt out through the `[data-drag-region]`
 	     rule in layout.css, so no control is ever swallowed by the window drag. -->
 	<header data-drag-region class="flex h-9 shrink-0 items-center gap-3 border-b border-border px-3">
@@ -261,7 +261,7 @@
 				     a bright stripe in dark mode. Selection uses the tables' language —
 				     filled surface, full-strength text, one weight step. No hue: this
 				     app's hues mean transfer state only. -->
-			<ul class="flex min-h-0 flex-col overflow-hidden py-1.5">
+			<ul class="flex min-h-0 flex-col overflow-y-auto py-1.5">
 				{#each NAV as item (item.href)}
 					{@const active = isActive(item.href)}
 					{@const badged = item.href === '/duplicates' && app.dupesGroups > 0}

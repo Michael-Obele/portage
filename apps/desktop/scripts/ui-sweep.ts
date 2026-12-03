@@ -378,6 +378,8 @@ const VIEWPORTS = [
 ];
 
 const layoutProbe = `(() => {
+  const shell = document.querySelector('div.fixed.inset-0');
+  const shellRect = shell?.getBoundingClientRect();
   const nav = document.querySelector('nav');
   const rail = nav?.querySelector('ul');
   const main = document.querySelector('main');
@@ -417,6 +419,9 @@ const layoutProbe = `(() => {
     scrollCount: scrollables.length,
     scrollNames: scrollables.map((el) => el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 40)),
     rows: document.querySelectorAll('[data-row-index], [role="checkbox"]').length,
+    shellHeight: shellRect?.height ?? -1,
+    shellBottom: shellRect?.bottom ?? -1,
+    viewportHeight: innerHeight,
   });
 })()`;
 
@@ -437,6 +442,12 @@ async function sweepRoutes(page: Cdp): Promise<number> {
         const raw = await evaluate(page, layoutProbe);
         const box = JSON.parse(String(raw)) as Record<string, any>;
         const problems: string[] = [];
+        if (
+          Math.abs(Number(box.shellHeight) - Number(box.viewportHeight)) > 2 ||
+          Math.abs(Number(box.shellBottom) - Number(box.viewportHeight)) > 2
+        ) {
+          problems.push(`the shell stops ${Number(box.viewportHeight) - Number(box.shellHeight)}px short of the viewport`);
+        }
         if (box.links !== 7 || box.linksVisible !== true) problems.push('a nav link is missing or off-screen');
         if (Number(box.railScroll) > 1) problems.push(`the nav rail scrolls by ${box.railScroll}px`);
         if (Number(box.horizontalOverflow) > 1) problems.push(`horizontal overflow of ${box.horizontalOverflow}px`);
