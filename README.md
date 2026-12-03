@@ -6,7 +6,7 @@
 
 [![Bun](https://img.shields.io/badge/Bun-%E2%89%A5%201.2-black)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-184%20passing-2ea44f)](#build-and-develop)
+[![Tests](https://img.shields.io/badge/tests-800%20passing-2ea44f)](#build-and-develop)
 [![Desktop](https://img.shields.io/badge/desktop-Tauri%20%2B%20SvelteKit-2ea44f)](#desktop-app)
 [![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey)](#what-it-does-not-do)
 
@@ -33,6 +33,10 @@ The product is the **desktop app** (`apps/desktop`). It plans the move, shows
 exactly what will happen, verifies each file, and lets you reclaim space on the
 drive afterwards. `scripts/apull.sh` is the one-command pull for when a workflow
 is overkill — see below.
+
+Emptying the trash only deletes files this engine still has an in-memory move
+record for, with a live surviving copy on disk. After a restart, or past the 200-move cap, older
+trash must be removed by hand from `<destRoot>/.portage/trash/<date>/`.
 
 There is no command-line front end. An earlier version shipped a CLI and a
 terminal UI; both were removed in favour of the app, so there is one surface to
@@ -213,12 +217,9 @@ Full guide: [docs/apull.md](docs/apull.md).
 
 ## Roadmap
 
-These are designed but not built yet. The plan is in the git history:
+Duplicate detection is built in the desktop app's Duplicates screen. These are
+designed but not built yet. The plan is in the git history:
 
-- **Duplicate detection.** Byte-identical and same-episode-different-release
-  reports across all archive roots, with per-item deletion into a recoverable
-  trash. Both tiers report-only; there is no `--yes` for deletion at either
-  tier, by design.
 - **A live terminal dashboard** for `pull`, behind a renderer interface so every
   action stays available as `--plain` and `--json`.
 - **`--organize`**, opt-in, previewed before it acts, and it never guesses a
@@ -314,13 +315,17 @@ Everything runs on Bun. There is no `npm` step and no tooling beyond `bun` itsel
 | Command                 | What it does                                      |
 | ----------------------- | ------------------------------------------------- |
 | `bun install`           | install dependencies                              |
-| `bun test`              | 184 tests; no phone, no drive, and no `adb` needed |
-| `bun run typecheck`     | `tsc --noEmit`                                    |
-| `bun run build`         | compile a single binary to `dist/portage`         |
-| `bun run dev`           | run the engine with `--watch`                     |
-| `bun run build:scanner` | build the Rust scanner (`cargo build --release`)  |
-| `bun run ui:sweep`      | drive the built app in headless Chrome (7 steps)  |
-| `./scripts/rehearse.sh` | the whole pipeline against a fake device          |
+| `bun run test`              | engine, dedupe and serve suites; no phone or drive needed |
+| `bun run typecheck`         | `tsc --noEmit`                                    |
+| `bun run comments`          | check comment limits                              |
+| `bun run build`             | compile a single binary to `dist/portage`         |
+| `bun run dev`               | run the engine with `--watch`                     |
+| `bun run build:scanner`     | build the Rust scanner (`cargo build --release`)  |
+| `cd apps/desktop && bun run ui:sweep` | drive the built SPA in headless Chrome |
+| `./scripts/rehearse.sh`     | the whole pipeline against a fake device          |
+
+The scanner and the Tauri shell have cargo tests, and a debug window is driven
+through the Tauri MCP bridge. Both are described in `apps/desktop/README.md`.
 
 ```bash
 bun install

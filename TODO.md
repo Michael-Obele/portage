@@ -39,33 +39,34 @@ doctor checks and the journal-export handler. Milestones below that reference
 `src/cli/index.ts`, `src/tui/*` or `@opentui/core` are **superseded** — they
 describe a surface that no longer exists, and their tests were deleted with it.
 
-## Snapshot — 2026-11-17 (desktop reclaim + Rust scanner)
+## Snapshot — 2026-11-17 (desktop reclaim + Rust scanner; counts from the latest full run)
 
 | Thing | State |
 | ----- | ----- |
-| Tests | **683 pass / 1 skip / 0 fail** (`bun run test`) · desktop **217 pass / 0 fail** · crate **31 pass** (`cargo test`) |
+| Tests | **800 pass / 1 skip / 0 fail** (`bun run test`) · desktop **266 pass / 0 fail** · crate **31 pass** (`cargo test`) |
 | Typecheck | **clean** — now includes `scripts/**` (`tsc --noEmit`) |
 | Build | `bun run build` → `dist/portage` **renders**; `bun run build:scanner` → `dist/portage-scan` |
-| UI journey | `bun run ui:sweep` **9/9** in headless Chrome; wired into CI. Fixture engine, real screens |
+| UI journey | `bun run ui:sweep` drives the built SPA in headless Chrome, including Duplicates search, filters, paging, stale reports and unreadable trash. Wired into CI. Fixture engine, real screens |
 | Scans | **Rust**: 4.1 s over the 2 TB archive vs 175 s for the JS walker (measured 2026-11-17, `crates/portage-scan`) |
-| Reclaim | `[x]` move to trash **and** empty it; per-day and loose-file scope; real free-space delta |
+| Reclaim | `[x]` move to trash; empty only for files with an in-memory move record and a live survivor on disk. No partial deletes. Older trash after a restart or past the 200-move cap needs a manual cleanup |
 
 **Closed this pass**
 
 - `[x]` **Duplicate scans no longer hash by default.** `dupes.scan` takes `mode` (name-and-size / name / identical) and `similarity` (exact…loose). Real drive: 35,057 files, 5,262 groups, **6.6 s** total, no file content read.
 - `[x]` **A real cancel.** `dupes.scan` is start-like (answers at once, work in `src/serve/scan.ts`) and `dupes.cancel` kills the walker; the loop keeps reading. Verified live: the report stayed on screen and the band said the scan was stopped.
-- `[x]` **Rescan is cheap.** The walk is cached and reused on a repeat press or a mode/similarity change (`walkCached` + "Re-read drive"); invalidated after a move or a copy.
+- `[x]` **Rescan is cheap.** The walk is cached and reused on a repeat press or a mode/similarity change (`walkCached` + "Re-read drive"); invalidated after a move or a copy. A move in `identical` mode marks the report stale and waits for a manual scan; name modes scan again for you.
 - `[x]` **Optimistic UI removed:** the Scan button is disabled until a folder is chosen, and folders are picked with the system dialog, not inferred from config.
-- `[x]` **Report paging:** 5,262 groups / 15,848 rows froze WebKitGTK; the screen now renders 50 groups and 40 rows per group.
+- `[x]` **Report paging:** 5,262 groups / 15,848 rows froze WebKitGTK; the screen now renders 50 groups and 40 rows per group. Search, tier and sort run before paging; the footer counts selected files in groups the view hides.
 - `[x]` Move-to-trash verified on the real drive with a controlled folder: sheet named the day folder, 1 moved / 0 refused, sha256 in the trash equals the source, a second apply was refused "would remove the last copy".
-- `[x]` **Undo.** `trash.restore` (engine-owned keys, no paths) puts a moved file back; the trash panel lists recent moves with Restore and Restore all. Verified live: moved `note.bin` through the app, restored it, sha256 unchanged, trash copy gone. It refuses rather than overwrite, and refuses a trash file whose size is not the one that moved.
+- `[x]` **Undo.** `trash.restore` (engine-owned keys, no paths) puts a moved file back; the trash panel lists recent moves with Restore and Restore all. Verified live: moved `note.bin` through the app, restored it, sha256 unchanged, trash copy gone. It refuses rather than overwrite, and refuses a trash file whose size is not the one that moved. Move records carry survivor proof; `trash.empty` re-checks the surviving copy on disk before deleting.
 
-- `[x]` Reclaiming space on the archive drive **without a phone**: Duplicates → "In the trash" → empty (all / one day / loose files), typed-word gate, pending-record gate.
+- `[x]` Reclaiming space on the archive drive **without a phone**: Duplicates → "In the trash" → empty (all / one day / loose files), typed-word gate, move-record and survivor gate. Nothing is deleted if any entry lacks a record and a live survivor. After a restart or past the 200-move cap, older trash is refused and must be emptied by hand from `<dest_root>/.portage/trash/<date>/`.
 - `[x]` Scans walk by relative descent in Rust (`crates/portage-scan`), with a fallback that says when it ran.
+- `[x]` **Finding groups.** `/duplicates` searches names, reasons and paths, filters by tier, sorts by size, name or tier, and offers filtered select and clear. Name groups are leads, never pre-ticked. A spent fuzzy budget leaves a standing caution; stats say "compared" for what the engine counted.
 - `[x]` `statSafe` fixed: `Bun.file().exists()` is false for directories, so `isDirectory()` was false for **every** directory and Doctor called a present destination missing.
 - `[x]` Doctor survives a phone-less machine (adb missing = warn, not exit 2) and reports scanner / walk / trash / deep-path / unreadable checks.
 - `[x]` Trash folders are named by the **local** day (`localDayKey`), not the UTC one; `portage` writes and the app reads the same key.
-- `[x]` `dupes.apply` re-checks survivors **on disk**: a second apply on one scan could move the last surviving copy (`docs/dedupe.md` §6 rule 5).
+- `[x]` `dupes.apply` re-checks survivors **on disk** and re-stats each source immediately before the move, refusing a changed size. Selection is by engine-issued key, never by path. A second apply on one scan could move the last surviving copy (`docs/dedupe.md` §6 rule 5).
 - `[x]` `#lib` subpath imports in both packages (553 specifiers over 98 files); root `package.json` `imports` + desktop `imports`/`paths`.
 - `[x]` Relative time via `Intl.RelativeTimeFormat` ("5 minutes ago", "yesterday"), day ages in the trash panel, "Time left" on the transfer hero, `Intl.NumberFormat` grouping.
 
@@ -74,7 +75,7 @@ describe a surface that no longer exists, and their tests were deleted with it.
 - `[~]` Real-drive whole-drive **scan** is proven (35,057 files in 6.6 s). Still open: whole-drive → move → empty → `df` delta, because of the `dest_root` limit below.
 - `[x]` Real Tauri window driven: `driver_session` + `webview_*` worked once the debug shell was rebuilt with `TAURI_CONFIG` disabling the CSP (an async launch of the built binary needed that; `--config` alone did not).
 - `[ ]` **A duplicate outside `dest_root` cannot be moved.** A whole-drive scan of the mount lists groups `applySelection` refuses ("outside dest_root"). Widening the gate to the mount is a security-posture decision.
-- `[~]` **Undo covers one engine run.** `trash.restore` puts a moved file back (verified on the drive), but the move list is in memory; after a restart the files are still in `.portage/trash/<day>/` and only a manual move back recovers them.
+- `[~]` **Undo and empty cover one engine run.** `trash.restore` puts a moved file back (verified on the drive), but the move list is in memory. After a restart, or past the 200-move cap, restore and empty both refuse older trash; move or empty those files by hand from `<dest_root>/.portage/trash/<date>/`.
 - `[ ]` `portage trash` does not exist. The CLI's `dupes` output no longer names it, but there is no CLI/TUI path to empty the trash — reclaim is desktop-only today.
 - `[ ]` Purge happy path needs a phone; only refusals are covered by tests.
 - `[ ]` No benchmark artefact for the 4.1 s / 175 s walk claims; `doctor --bench` does not measure a walk. Stat and flush latency now has the E1 record `bench/results/2026-11-26-e1-flush.json`, but it says nothing about walks.
