@@ -144,9 +144,7 @@
 	 * Scan stays dead until a target exists: falling back to "whatever the config
 	 * says" is how a person tidies a folder they never chose.
 	 */
-	const canScan = $derived(
-		scope === 'drive' ? driveMount !== null : folders.length > 0
-	);
+	const canScan = $derived(scope === 'drive' ? driveMount !== null : folders.length > 0);
 
 	/** The target roots, or `null` when the controls do not describe one. */
 	const targetRoots = $derived<string[] | null>(
@@ -624,7 +622,13 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<h2 class="text-lead font-medium text-foreground">Compare</h2>
 			{#if scope === 'folders'}
-				<Button class={CONTROL} size="sm" variant="outline" disabled={busy} onclick={() => void askFolders()}>
+				<Button
+					class={CONTROL}
+					size="sm"
+					variant="outline"
+					disabled={busy}
+					onclick={() => void askFolders()}
+				>
 					{folders.length === 0 ? 'Choose folders…' : 'Change folders…'}
 				</Button>
 			{:else}
@@ -665,7 +669,7 @@
 			{/if}
 		{/if}
 
-		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+		<div class="flex flex-col flex-wrap gap-2 sm:flex-row sm:items-center sm:gap-4">
 			<div class="flex items-center gap-2">
 				<span class="text-label text-muted-foreground">Look for</span>
 				<ToggleGroup
@@ -781,13 +785,13 @@
 				{#if scan.walkCached}
 					<!-- The walk happened for an earlier scan, so its time is not this
 					     scan's speed. Saying it in the past tense is the honest form. -->
-					Walked {plural(scan.io.dirs, 'folder')} earlier in {(Math.max(scan.io.elapsedMs, 0) / 1000).toFixed(
-						1
-					)} s
+					Walked {plural(scan.io.dirs, 'folder')} earlier in {(
+						Math.max(scan.io.elapsedMs, 0) / 1000
+					).toFixed(1)} s
 				{:else}
-					Walked {plural(scan.io.dirs, 'folder')} in {(Math.max(scan.io.elapsedMs, 0) / 1000).toFixed(
-						1
-					)} s
+					Walked {plural(scan.io.dirs, 'folder')} in {(
+						Math.max(scan.io.elapsedMs, 0) / 1000
+					).toFixed(1)} s
 				{/if}
 				{scan.io.via === 'scanner' ? 'with the fast scanner' : 'with the built-in walker'}.
 			</span>
@@ -955,7 +959,10 @@
 								{move.name}
 							</span>
 						</div>
-						<span class="shrink-0 font-mono text-label text-muted-foreground tabular-nums" data-numeric>
+						<span
+							class="shrink-0 font-mono text-label text-muted-foreground tabular-nums"
+							data-numeric
+						>
 							{formatBytes(move.size)}
 						</span>
 						<span class="shrink-0 text-caption text-muted-foreground" data-numeric>
@@ -993,7 +1000,7 @@
 	     and a way to stop. -->
 	{#if scanning}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-			<span class="font-mono tabular-nums text-foreground" data-numeric>{scanSeconds} s</span>
+			<span class="font-mono text-foreground tabular-nums" data-numeric>{scanSeconds} s</span>
 			<span class="min-w-0 flex-1 truncate">{app.lastLog ?? 'Starting…'}</span>
 			<Button
 				class={CONTROL}

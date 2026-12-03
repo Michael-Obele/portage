@@ -82,9 +82,8 @@ export class MoveRegister {
       .map(({ from: _from, to: _to, root: _root, ...rest }) => rest);
   }
 
-  /** The full records, for an `empty` that has to forget what it deleted. */
-  all(): readonly MoveRecord[] {
-    return this.records;
+  snapshot(): readonly MoveRecord[] {
+    return [...this.records];
   }
 
   get(key: string): MoveRecord | null {

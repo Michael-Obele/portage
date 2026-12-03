@@ -20,7 +20,7 @@
 	} = $props();
 </script>
 
-<header class={cn('flex items-start justify-between gap-4 px-6 pt-5 pb-4', className)}>
+<header class={cn('flex flex-wrap items-start justify-between gap-4 px-6 pt-5 pb-4', className)}>
 	<div class="flex min-w-0 flex-col gap-1">
 		<h1 class="truncate text-title font-medium text-foreground">{title}</h1>
 		{#if summary}

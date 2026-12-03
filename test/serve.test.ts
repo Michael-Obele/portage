@@ -24,6 +24,7 @@ import type { SpawnFn } from "../src/util/spawn.ts";
 import { captureOutput, createContext, dispatch, withFreshDriveCopies } from "../src/serve/dispatch.ts";
 import { connect, snapshot, type Sink } from "../src/serve/frames.ts";
 import { serve, type ServeOptions } from "../src/serve/index.ts";
+import { MoveRegister } from "../src/serve/moves.ts";
 import { PendingRegister } from "../src/serve/pending.ts";
 import {
   COMMAND_TYPES,
@@ -752,6 +753,54 @@ describe("trash.empty — the one permanent delete", () => {
       expect(data.path).toBe("typescript");
       expect(typeof data.reason).toBe("string");
       expect(await Bun.file(join(trashOf(drive.root), "loose.mkv")).exists()).toBe(false);
+    } finally {
+      await rm(drive.root, { recursive: true, force: true });
+    }
+  });
+
+  test("emptying forgets EVERY deleted move, not every other one", async () => {
+    const drive = await makeTempDrive("portage-serve-trash-moves-");
+    try {
+      const day = join(trashOf(drive.root), "2026-11-08");
+      await mkdir(day, { recursive: true });
+      const moves = new MoveRegister();
+      for (let i = 0; i < 7; i += 1) {
+        const to = join(day, `f${i}.mkv`);
+        await Bun.write(to, new Uint8Array(100).fill(0x41));
+        moves.add({
+          from: join(drive.root, "src", `f${i}.mkv`),
+          to,
+          relative: `f${i}.mkv`,
+          name: `f${i}.mkv`,
+          size: 100,
+          root: drive.root,
+          day: "2026-11-08",
+        });
+      }
+
+      const c = collector();
+      const ctx = createContext({
+        frames: connect(c.sink),
+        pending: fixtureRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+        moves,
+      });
+
+      await dispatch(cmd("s1", "trash.status", {}), ctx);
+      const before = c.frames().filter((frame) => frame.type === "trash").at(-1);
+      expect(before?.type === "trash" && (before.moves ?? []).length).toBe(7);
+      await dispatch(
+        cmd("s2", "trash.empty", { trashId: "scan-fixed", confirm: "scan-fixed" }),
+        ctx,
+      );
+      expect(answerFor(c.frames(), "s2").ok).toBe(true);
+      await dispatch(cmd("s3", "trash.status", {}), ctx);
+
+      const after = c.frames().filter((frame) => frame.type === "trash").at(-1);
+      expect(after?.type === "trash" && (after.moves ?? []).length).toBe(0);
+      expect(moves.size).toBe(0);
     } finally {
       await rm(drive.root, { recursive: true, force: true });
     }

@@ -20,6 +20,7 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
+			inspector: true,
 			// Tauri loads index.html from disk: SPA mode, no server, and every
 			// route resolves to the fallback page.
 			adapter: adapter({ fallback: 'index.html' })

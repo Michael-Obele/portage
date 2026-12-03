@@ -1283,7 +1283,8 @@ const handlerTable = {
     const result = await emptyTrash(entry.destRoot, targets, io);
     // Forget only the records whose file is REALLY gone. A refused delete
     // leaves the bytes in the trash, so its undo must survive.
-    for (const record of ctx.moves.all()) {
+    // Forget splices the register; a live iteration would skip every other record.
+    for (const record of ctx.moves.snapshot()) {
       if ((await statSafe(record.to)) === null) ctx.moves.forget(record.key);
     }
     // Already deleted: an unanswered read here is reported as unknown.
