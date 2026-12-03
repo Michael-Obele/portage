@@ -15,6 +15,7 @@ const REMEMBERED = 'yes';
 export interface ConsentStore {
 	getItem(key: string): string | null;
 	setItem(key: string, value: string): void;
+	removeItem?(key: string): void;
 }
 
 /** The webview's storage, or `null` when even reaching it throws. */
@@ -46,5 +47,15 @@ export function recordConsent(store: ConsentStore | null): void {
 		store.setItem(PULL_CONSENT_KEY, REMEMBERED);
 	} catch {
 		/* blocked storage — ask again rather than block the pull */
+	}
+}
+
+/** Forget it so the full warning is shown on the next pull. */
+export function resetConsent(store: ConsentStore | null): void {
+	if (store?.removeItem === undefined) return;
+	try {
+		store.removeItem(PULL_CONSENT_KEY);
+	} catch {
+		/* a stale acknowledgement is safer than a failed reset blocking a pull */
 	}
 }

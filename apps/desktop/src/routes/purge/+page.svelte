@@ -247,7 +247,7 @@
 	{/snippet}
 </PageHeader>
 
-<div class="flex flex-col gap-4 px-6 pb-8">
+<div class="flex flex-col gap-4 px-6 pb-32">
 	<StatStrip items={stats} />
 
 	{#if band}

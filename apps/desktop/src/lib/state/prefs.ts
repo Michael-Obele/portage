@@ -20,7 +20,9 @@ export const PREF_KEYS = {
 	/** `boolean` — whether Purge re-reads both ends. */
 	purgeVerify: 'portage-purge-verify',
 	/** `'all' | 'problems'` — the Doctor's filter. */
-	doctorFilter: 'portage-doctor-filter'
+	doctorFilter: 'portage-doctor-filter',
+	/** `boolean` — skip the typed word on the duplicate move sheet. */
+	skipMoveConfirm: 'portage-skip-move-confirm'
 } as const;
 
 /** The slice of `Storage` this module needs, so a test can fake it. */

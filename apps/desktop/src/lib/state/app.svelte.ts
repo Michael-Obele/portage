@@ -27,6 +27,7 @@ import type {
 	ReadyFrame,
 	Volume,
 } from "#lib/engine/protocol.ts";
+import { asBoolean, browserPrefs, PREF_KEYS, readPref, writePref } from "#lib/state/prefs.ts";
 
 export type ConnectionStatus =
 	| "connecting"
@@ -109,6 +110,11 @@ function readStoredScale(): UiScale {
 	}
 }
 
+/** An unknown or old value keeps the typed gate, never silently disables it. */
+function readStoredSkipMoveConfirm(): boolean {
+	return readPref(browserPrefs(), PREF_KEYS.skipMoveConfirm, asBoolean, false);
+}
+
 class AppState {
 	connection = $state<ConnectionStatus>("connecting");
 	ready = $state<Omit<ReadyFrame, "v" | "type"> | null>(null);
@@ -128,6 +134,8 @@ class AppState {
 	theme = $state<ThemeChoice>("system");
 	/** Root font size multiplier; everything in the app is rem, so this is the size control. */
 	uiScale = $state<UiScale>(1);
+	/** Skip the typed word on the duplicate move sheet only. Machine-local. */
+	skipMoveConfirm = $state(false);
 	/** The engine speaks a version this app does not. Fatal, and shown. */
 	protocolMismatch = $state<number | null>(null);
 	/** The last few stderr lines, so the banner can name the real reason. */
@@ -180,6 +188,7 @@ class AppState {
 
 		this.theme = readStoredTheme();
 		this.uiScale = readStoredScale();
+		this.skipMoveConfirm = readStoredSkipMoveConfirm();
 		this.applyTheme();
 		this.applyUiScale();
 
@@ -397,6 +406,12 @@ class AppState {
 	applyUiScale(): void {
 		if (!browser) return;
 		document.documentElement.style.setProperty("--ui-scale", String(this.uiScale));
+	}
+
+	/** Only the duplicate move sheet reads this; every other sheet keeps its word. */
+	setSkipMoveConfirm(skip: boolean): void {
+		this.skipMoveConfirm = skip;
+		writePref(browserPrefs(), PREF_KEYS.skipMoveConfirm, skip);
 	}
 
 	// --- actions -------------------------------------------------------------

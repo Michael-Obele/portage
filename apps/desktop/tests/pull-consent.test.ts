@@ -9,6 +9,7 @@ import {
 	PULL_CONSENT_KEY,
 	consentGiven,
 	recordConsent,
+	resetConsent,
 	type ConsentStore
 } from '#lib/components/app/pull-consent.ts';
 
@@ -21,6 +22,9 @@ function fakeStore(
 		getItem: (key) => (key in data ? (data[key] as string) : null),
 		setItem: (key, value) => {
 			data[key] = value;
+		},
+		removeItem: (key) => {
+			delete data[key];
 		}
 	};
 }
@@ -60,5 +64,28 @@ describe('pull consent', () => {
 			}
 		};
 		expect(() => recordConsent(hostile)).not.toThrow();
+	});
+
+	test('resetting clears the key and asks again on the next pull', () => {
+		const store = fakeStore();
+		recordConsent(store);
+		resetConsent(store);
+		expect(PULL_CONSENT_KEY in store.data).toBe(false);
+		expect(consentGiven(store)).toBe(false);
+	});
+
+	test('resetting a missing store does not throw', () => {
+		expect(() => resetConsent(null)).not.toThrow();
+	});
+
+	test('a store that throws on removal does not break the pull', () => {
+		const hostile: ConsentStore = {
+			getItem: () => null,
+			setItem() {},
+			removeItem() {
+				throw new Error('blocked');
+			}
+		};
+		expect(() => resetConsent(hostile)).not.toThrow();
 	});
 });

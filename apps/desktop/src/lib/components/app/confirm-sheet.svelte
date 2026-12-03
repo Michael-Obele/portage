@@ -1,9 +1,9 @@
 <script lang="ts">
 	/**
-	 * The gate in front of a destructive act: every path and the total, released
-	 * only by typing the button's own word, over the engine's `needsConfirm`
-	 * strings. `AlertDialog`, not `Dialog` — keep its no-outside-click close and
-	 * its initial focus on Cancel.
+	 * The gate in front of a destructive act: every path and the total, over the
+	 * engine's `needsConfirm` strings. Typing is optional for callers that say so.
+	 * `AlertDialog`, not `Dialog` — keep its no-outside-click close and its
+	 * initial focus on Cancel.
 	 */
 	import {
 		AlertDialog,
@@ -28,6 +28,10 @@
 		trashDir = null,
 		/** The word the person must type: the button's own word, lowercase. */
 		confirmWord,
+		/** False only for the duplicate move sheet when its setting is on. */
+		requireTypedConfirm = true,
+		/** Shown under the description when a safety step has been turned off. */
+		note = null,
 		busy = false,
 		onconfirm,
 		oncancel
@@ -40,6 +44,8 @@
 		bytes: number;
 		trashDir?: string | null;
 		confirmWord: string;
+		requireTypedConfirm?: boolean;
+		note?: string | null;
 		busy?: boolean;
 		onconfirm: (typed: string) => void;
 		oncancel: () => void;
@@ -48,7 +54,7 @@
 	let typed = $state('');
 
 	const word = $derived(confirmWord.trim().toLowerCase());
-	const matches = $derived(typed.trim().toLowerCase() === word);
+	const matches = $derived(!requireTypedConfirm || typed.trim().toLowerCase() === word);
 	// `count` and `bytes` come from the engine's payload; `paths` is listed in
 	// full below, so the sentence only has to carry the scale.
 	const sentence = $derived(
@@ -95,6 +101,9 @@
 			<AlertDialogDescription class="measure text-body text-muted-foreground">
 				{sentence}
 			</AlertDialogDescription>
+			{#if note}
+				<p class="text-caption text-muted-foreground">{note}</p>
+			{/if}
 		</AlertDialogHeader>
 
 		<div class="flex flex-col gap-1">
@@ -117,20 +126,22 @@
 		{/if}
 
 		<form class="flex flex-col gap-2" onsubmit={submit}>
-			<label class="flex flex-col gap-1" for="confirm-word">
-				<span class="text-label text-muted-foreground">
-					Type <span class="font-mono text-foreground">{word}</span> to continue
-				</span>
-				<Input
-					id="confirm-word"
-					name="confirm-word"
-					class="h-8 w-48 rounded-control border border-input bg-background font-mono text-body"
-					autocomplete="off"
-					spellcheck="false"
-					aria-invalid={typed.trim() !== '' && !matches}
-					bind:value={typed}
-				/>
-			</label>
+			{#if requireTypedConfirm}
+				<label class="flex flex-col gap-1" for="confirm-word">
+					<span class="text-label text-muted-foreground">
+						Type <span class="font-mono text-foreground">{word}</span> to continue
+					</span>
+					<Input
+						id="confirm-word"
+						name="confirm-word"
+						class="h-8 w-48 rounded-control border border-input bg-background font-mono text-body"
+						autocomplete="off"
+						spellcheck="false"
+						aria-invalid={typed.trim() !== '' && !matches}
+						bind:value={typed}
+					/>
+				</label>
+			{/if}
 
 			<AlertDialogFooter class="mt-1 gap-2 sm:justify-end">
 				<Button

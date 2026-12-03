@@ -1,7 +1,6 @@
 /**
  * Bounded choices for the Settings controls. Bounds mirror `FIELD_SCHEMAS` in
- * `src/config/schema.ts` (jobs 1 to 8, default 3). A control offers only these
- * values, so the engine never receives one it would reject.
+ * `src/config/schema.ts`. A control offers only values the engine accepts.
  */
 
 /** jobs: integer 1 to 8, schema default 3. */
@@ -11,11 +10,15 @@ export function isJobs(value: unknown): boolean {
 	return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 8;
 }
 
-/** verify: schema default `standard`. */
-export const VERIFY_CHOICES: { value: string; label: string; note: string }[] = [
-	{ value: 'standard', label: 'Standard', note: 'Checks size and a sample of each copy.' },
-	{ value: 'paranoid', label: 'Paranoid', note: 'Checks every byte. Slower.' }
-];
+/** space_headroom: 0 to 0.9, schema default 0.02. */
+export function isHeadroom(value: unknown): boolean {
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 0.9;
+}
+
+/** quiet_seconds: integer >= 0, schema default 120. */
+export function isQuietSeconds(value: unknown): boolean {
+	return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
 
 /** transport: schema default `auto`. */
 export const TRANSPORT_CHOICES: { value: string; label: string; note: string }[] = [

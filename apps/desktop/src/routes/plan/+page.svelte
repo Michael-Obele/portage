@@ -202,6 +202,35 @@
 		goToTransfer('delete-after-verify');
 	}
 
+	/** Enter means "copy only" here; fields, controls and sheets keep their own keys. */
+	function onPlanKeydown(event: KeyboardEvent): void {
+		if (
+			event.key !== 'Enter' ||
+			event.defaultPrevented ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			event.shiftKey ||
+			pullDisabled ||
+			screen.confirming
+		) {
+			return;
+		}
+		const target = event.target;
+		if (
+			target instanceof HTMLElement &&
+			(target.isContentEditable ||
+				['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(target.tagName) ||
+				// A focused table row has its own Enter action; do not also start a pull.
+				target.closest('[data-row-index]') !== null)
+		) {
+			return;
+		}
+		if (document.querySelector('[role="dialog"], [role="alertdialog"]') !== null) return;
+		event.preventDefault();
+		startPull('keep');
+	}
+
 	function goToTransfer(mode: PullMode): void {
 		// A person just asked for this pull. Clearing the marker is what tells the
 		// Transfer screen that this visit is a request, not a back-navigation to a
@@ -265,6 +294,8 @@
 		void request();
 	});
 </script>
+
+<svelte:window onkeydown={onPlanKeydown} />
 
 <PageHeader title="Plan" {summary} />
 
@@ -347,18 +378,18 @@
 					class={CONTROL}
 					size="sm"
 					disabled={pullDisabled}
-					onclick={() => startPull('delete-after-verify')}
+					onclick={() => startPull('keep')}
 				>
-					Pull and free the phone
+					Copy only
 				</Button>
 				<Button
 					class={CONTROL}
 					size="sm"
 					variant="outline"
 					disabled={pullDisabled}
-					onclick={() => startPull('keep')}
+					onclick={() => startPull('delete-after-verify')}
 				>
-					Copy only
+					Pull and free the phone
 				</Button>
 				<Button
 					class={CONTROL}
@@ -372,9 +403,9 @@
 			</div>
 
 			<p class="measure text-caption text-muted-foreground">
-				<b class="font-medium text-foreground">Pull and free the phone</b> copies, verifies, then
-				deletes the phone copy. <b class="font-medium text-foreground">Copy only</b> keeps it. Dry run
-				rebuilds the plan and moves nothing.
+				<b class="font-medium text-foreground">Copy only</b> keeps the phone copy; Enter does this
+				too. <b class="font-medium text-foreground">Pull and free the phone</b> copies, verifies,
+				then deletes it. Dry run rebuilds the plan and moves nothing.
 			</p>
 
 			{#if removedCount > 0}

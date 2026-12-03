@@ -73,6 +73,8 @@ PORT = server.port ?? 0;
 interface Cdp {
   send(method: string, params?: Record<string, unknown>): Promise<any>;
   close(): void;
+  /** Protocol events, kept so a page error is a failed sweep, not a silent one. */
+  events: Array<{ method: string; params: any }>;
 }
 
 async function openPage(): Promise<Cdp> {
@@ -87,14 +89,20 @@ async function openPage(): Promise<Cdp> {
   });
 
   let next = 0;
+  const events: Array<{ method: string; params: any }> = [];
   const pending = new Map<number, { done: (value: any) => void; fail: (err: Error) => void }>();
   socket.onmessage = (event) => {
     const message = JSON.parse(String(event.data)) as {
       id?: number;
+      method?: string;
+      params?: any;
       result?: unknown;
       error?: { message: string };
     };
-    if (message.id === undefined) return;
+    if (message.id === undefined) {
+      if (message.method !== undefined) events.push({ method: message.method, params: message.params });
+      return;
+    }
     const slot = pending.get(message.id);
     if (!slot) return;
     pending.delete(message.id);
@@ -112,7 +120,8 @@ async function openPage(): Promise<Cdp> {
     },
     close() {
       socket.close();
-    }
+    },
+    events,
   };
 }
 
@@ -359,6 +368,112 @@ const steps: Step[] = [
   }
 ];
 
+// --- the route guard --------------------------------------------------------
+
+/** One assertion set, every screen, two window sizes. No page-by-page eyeballing. */
+const ROUTES = ['/', '/plan', '/transfer', '/duplicates', '/purge', '/doctor', '/settings', '/summary'];
+const VIEWPORTS = [
+  { width: 1024, height: 768 },
+  { width: 1280, height: 900 },
+];
+
+const layoutProbe = `(() => {
+  const nav = document.querySelector('nav');
+  const rail = nav?.querySelector('ul');
+  const main = document.querySelector('main');
+  const links = [...(nav?.querySelectorAll('a') ?? [])];
+  const sticky = [...(main?.querySelectorAll('footer') ?? [])]
+    .find((el) => getComputedStyle(el).position === 'sticky');
+  const content = sticky ? [...main.children].find((el) => el.contains(sticky)) : null;
+  const last = content ? [...content.children].filter((el) => el !== sticky).at(-1) : null;
+  if (sticky && main) main.scrollTop = main.scrollHeight;
+  if (main) main.scrollTop = main.scrollHeight;
+  const scrollables = [...document.querySelectorAll('*')].filter((el) => {
+    const style = getComputedStyle(el);
+    return (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      el.scrollHeight > el.clientHeight + 1 && el.getBoundingClientRect().width > 100;
+  });
+  const pageText = [...(main?.children ?? [])]
+    .filter((el) => !(el.getAttribute('role') === 'status' && (el.textContent ?? '').includes('Fixture data')))
+    .map((el) => el.innerText ?? '')
+    .join('')
+    .trim().length;
+  return JSON.stringify({
+    links: links.length,
+    linksVisible: links.every((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1;
+    }),
+    railScroll: rail ? rail.scrollHeight - rail.clientHeight : -1,
+    horizontalOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    mainText: pageText,
+    stickyHeight: sticky?.offsetHeight ?? 0,
+    stickyPadding: content ? parseFloat(getComputedStyle(content).paddingBottom) : 0,
+    lastBottom: last ? last.getBoundingClientRect().bottom : -1,
+    stickyTop: sticky ? sticky.getBoundingClientRect().top : -1,
+    stickyVisible: sticky
+      ? sticky.getBoundingClientRect().top >= 0 && sticky.getBoundingClientRect().bottom <= innerHeight + 1
+      : true,
+    scrollCount: scrollables.length,
+    scrollNames: scrollables.map((el) => el.tagName.toLowerCase() + '.' + String(el.className).slice(0, 40)),
+    rows: document.querySelectorAll('[data-row-index], [role="checkbox"]').length,
+  });
+})()`;
+
+async function sweepRoutes(page: Cdp): Promise<number> {
+  let failures = 0;
+  for (const viewport of VIEWPORTS) {
+    await page.send('Emulation.setDeviceMetricsOverride', {
+      ...viewport,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    for (const route of ROUTES) {
+      const name = `route-${route === '/' ? 'home' : route.slice(1)}-${viewport.width}`;
+      const eventFrom = page.events.length;
+      try {
+        await goto(page, `http://127.0.0.1:${PORT}${route}?mock=heavy`);
+        await waitFor(page, `!!document.querySelector('nav') && !!document.querySelector('main')`, 'the shell');
+        const raw = await evaluate(page, layoutProbe);
+        const box = JSON.parse(String(raw)) as Record<string, any>;
+        const problems: string[] = [];
+        if (box.links !== 7 || box.linksVisible !== true) problems.push('a nav link is missing or off-screen');
+        if (Number(box.railScroll) > 1) problems.push(`the nav rail scrolls by ${box.railScroll}px`);
+        if (Number(box.horizontalOverflow) > 1) problems.push(`horizontal overflow of ${box.horizontalOverflow}px`);
+        if (Number(box.mainText) < 20) problems.push('the main pane is empty');
+        if (Number(box.stickyHeight) > 0 && Number(box.stickyPadding) < Number(box.stickyHeight)) {
+          problems.push(`sticky bar ${box.stickyHeight}px but only ${box.stickyPadding}px bottom padding`);
+        }
+        if (Number(box.stickyTop) >= 0 && Number(box.lastBottom) > Number(box.stickyTop) + 2) {
+          problems.push(`the last row is ${Number(box.lastBottom) - Number(box.stickyTop)}px behind the sticky bar`);
+        }
+        if (box.stickyVisible !== true) problems.push('the sticky footer scrolled out of view');
+        if (Number(box.scrollCount) > 1) {
+          problems.push(`${box.scrollCount} vertical scrollbars: ${JSON.stringify(box.scrollNames)}`);
+        }
+        const minRows = ['/plan', '/duplicates', '/purge'].includes(route) ? 150 : 0;
+        if (Number(box.rows) < minRows) {
+          problems.push(`only ${box.rows} rows; the heavy fixture did not load`);
+        }
+        const errors = page.events.slice(eventFrom).filter(
+          (e) => e.method === 'Runtime.exceptionThrown' ||
+            (e.method === 'Log.entryAdded' && e.params?.entry?.level === 'error'),
+        );
+        if (errors.length > 0) problems.push(`page error: ${JSON.stringify(errors[0].params).slice(0, 200)}`);
+        if (problems.length > 0) throw new Error(problems.join('; '));
+        await screenshot(page, name);
+        console.log(`PASS  ${name}`);
+      } catch (err) {
+        failures += 1;
+        await screenshot(page, `${name}-FAILED`).catch(() => '');
+        console.log(`FAIL  ${name}`);
+        console.log(`      ${err instanceof Error ? err.message.replace(/\n/g, '\n      ') : String(err)}`);
+      }
+    }
+  }
+  return failures;
+}
+
 // --- drive it ---------------------------------------------------------------
 
 const chromeProfile = await mkdtemp(join(tmpdir(), 'portage-ui-chrome-'));
@@ -425,35 +540,41 @@ await page.send('Emulation.setDeviceMetricsOverride', {
   mobile: false
 });
 
-const consoleErrors: string[] = [];
 await page.send('Log.enable').catch(() => {});
 
-let failures = 0;
+let journeyFailures = 0;
 for (const [index, step] of steps.entries()) {
   try {
     await step.run(page);
     await screenshot(page, `${String(index).padStart(2, '0')}-${step.name.split(':')[0]}`);
     console.log(`PASS  ${step.name}`);
   } catch (err) {
-    failures += 1;
+    journeyFailures += 1;
     await screenshot(page, `${String(index).padStart(2, '0')}-FAILED`);
     console.log(`FAIL  ${step.name}`);
     console.log(`      ${err instanceof Error ? err.message.replace(/\n/g, '\n      ') : String(err)}`);
   }
 }
 
+const routeFailures = await sweepRoutes(page);
+
 const problems = await evaluate(
   page,
   `[...document.querySelectorAll('[data-sonner-toast][data-type="error"]')].map((t) => t.textContent)`
 ).catch(() => []);
+let toastFailures = 0;
 if (Array.isArray(problems) && problems.length > 0) {
   console.log(`FAIL  an error toast was on screen: ${problems.join(' | ')}`);
-  failures += 1;
+  toastFailures += 1;
 }
 
-console.log(`\n${steps.length - failures}/${steps.length} steps passed; screenshots in ${SHOTS}`);
+console.log(
+  `\n${steps.length - journeyFailures}/${steps.length} journey steps, ` +
+    `${ROUTES.length * VIEWPORTS.length - routeFailures}/${ROUTES.length * VIEWPORTS.length} route checks, ` +
+    `${1 - toastFailures}/1 toast check passed; screenshots in ${SHOTS}`,
+);
 
 page.close();
 chrome.kill();
 server.stop(true);
-process.exit(failures === 0 ? 0 : 1);
+process.exit(journeyFailures + routeFailures + toastFailures === 0 ? 0 : 1);

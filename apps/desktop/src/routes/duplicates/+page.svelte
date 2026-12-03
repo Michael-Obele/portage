@@ -616,7 +616,7 @@
 	{/snippet}
 </PageHeader>
 
-<div class="flex flex-col gap-4 px-6 pb-8">
+<div class="flex flex-col gap-4 px-6 pb-24">
 	<!-- Choosing what to compare lives in its own block, not in the scan button.
 	     A scan you can press with nothing chosen is a scan that tidies somewhere
 	     you did not mean. -->
@@ -1146,6 +1146,10 @@
 		bytes={sheet.bytes}
 		trashDir={sheet.trashDir}
 		confirmWord={sheet.confirmWord}
+		requireTypedConfirm={sheet.action === 'dupes.apply' ? !app.skipMoveConfirm : true}
+		note={sheet.action === 'dupes.apply' && app.skipMoveConfirm
+			? 'Typed confirmation is off in Settings.'
+			: null}
 		busy={applying || emptying}
 		onconfirm={() => (sheet.action === 'trash.empty' ? void confirmEmpty() : void confirmMove())}
 		oncancel={() => {

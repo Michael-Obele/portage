@@ -111,5 +111,6 @@ describe('validators', () => {
     expect(PREF_KEYS.dupesScope).toBe('portage-dupes-scope');
     expect(PREF_KEYS.purgeVerify).toBe('portage-purge-verify');
     expect(PREF_KEYS.doctorFilter).toBe('portage-doctor-filter');
+    expect(PREF_KEYS.skipMoveConfirm).toBe('portage-skip-move-confirm');
   });
 });

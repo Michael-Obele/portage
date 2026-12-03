@@ -255,13 +255,13 @@
 	<div class="flex min-h-0 flex-1">
 		<nav
 			aria-label="Screens"
-			class="flex w-[var(--rail-w)] shrink-0 flex-col border-r border-border bg-sidebar"
+			class="flex w-(--rail-w) shrink-0 flex-col border-r border-border bg-sidebar"
 		>
 			<!-- Full-bleed rows, not rounded pills with a left accent bar: the bar drew
 				     a bright stripe in dark mode. Selection uses the tables' language —
 				     filled surface, full-strength text, one weight step. No hue: this
 				     app's hues mean transfer state only. -->
-			<ul class="flex min-h-0 flex-col overflow-y-auto py-1.5">
+			<ul class="flex min-h-0 flex-col overflow-hidden py-1.5">
 				{#each NAV as item (item.href)}
 					{@const active = isActive(item.href)}
 					{@const badged = item.href === '/duplicates' && app.dupesGroups > 0}

@@ -8,16 +8,19 @@
 	import { CONTROL, PageHeader, PROSE, SURFACE } from '#lib/components/app/index.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { EngineFailure } from '#lib/engine/client.ts';
+	import { browserStore, resetConsent } from '#lib/components/app/pull-consent.ts';
 	import { app, scalePercent, UI_SCALES, type ThemeChoice } from '#lib/state/app.svelte.ts';
 	import { screens } from '#lib/state/screens.svelte.ts';
 	import { cn } from '#lib/utils.ts';
 	import {
 		APPLIES_NEXT,
+		isHeadroom,
+		isQuietSeconds,
 		JOBS_CHOICES,
-		TRANSPORT_CHOICES,
-		VERIFY_CHOICES
+		TRANSPORT_CHOICES
 	} from './settings-fields.ts';
 
 	const JOBS_DEFAULT = 3;
@@ -26,10 +29,14 @@
 	let fieldError = $state('');
 	let fieldSaving = $state(false);
 	const jobsValue = $derived(app.config?.jobs ?? JOBS_DEFAULT);
-	const verifyValue = $derived(app.config?.verify ?? 'standard');
+	const headroomValue = $derived(app.config?.space_headroom ?? 0.02);
+	const quietValue = $derived(app.config?.quiet_seconds ?? 120);
 	const transportValue = $derived(app.config?.transport ?? 'auto');
 
-	async function setField(key: 'jobs' | 'verify' | 'transport', next: unknown): Promise<void> {
+	async function setField(
+		key: 'jobs' | 'verify' | 'transport' | 'space_headroom' | 'quiet_seconds',
+		next: unknown
+	): Promise<void> {
 		fieldSaving = true;
 		fieldError = '';
 		try {
@@ -39,6 +46,21 @@
 		} finally {
 			fieldSaving = false;
 		}
+	}
+
+	/** A typed value is refused here, not passed to the engine for a confusing error. */
+	async function setBounded(
+		key: 'space_headroom' | 'quiet_seconds',
+		raw: string,
+		valid: (value: unknown) => boolean,
+		range: string
+	): Promise<void> {
+		const next = Number(raw);
+		if (raw.trim() === '' || !valid(next)) {
+			fieldError = `Enter ${range}.`;
+			return;
+		}
+		await setField(key, next);
 	}
 
 	const THEMES: ReadonlyArray<{ value: ThemeChoice; label: string }> = [
@@ -245,6 +267,52 @@
 		</div>
 	</section>
 
+	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="confirmations">
+		<div class="flex flex-col gap-1">
+			<h2 id="confirmations" class="text-lead font-medium text-foreground">Confirmations</h2>
+			<p class={PROSE}>
+				Moving a duplicate from the banner asks you to type <span class="font-mono">move</span>.
+				Turn this on to skip that step; the sheet still lists every file and where it goes.
+			</p>
+		</div>
+
+		<div class="flex items-center gap-3">
+			<Switch
+				id="skip-move-confirm"
+				checked={app.skipMoveConfirm}
+				onCheckedChange={(next) => app.setSkipMoveConfirm(next)}
+			/>
+			<Label
+				for="skip-move-confirm"
+				class="text-label font-medium tracking-normal text-foreground normal-case"
+			>
+				Skip typing move
+			</Label>
+		</div>
+		<p class="text-caption text-muted-foreground">
+			Only the duplicate move sheet. Emptying the trash, purging the phone and pulling still ask
+			for their word. Stored on this machine, off by default.
+		</p>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-label font-medium text-foreground">First pull warning</span>
+			<p class="text-caption text-muted-foreground">
+				The full delete warning is shown once. Reset it to read it again before the next pull.
+			</p>
+			<Button
+				variant="outline"
+				class={CONTROL}
+				size="sm"
+				onclick={() => {
+					resetConsent(browserStore());
+					app.pushNotice('info', 'The first-pull warning will be shown again.');
+				}}
+			>
+				Reset pull acknowledgement
+			</Button>
+		</div>
+	</section>
+
 	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="transfer-settings">
 		<div class="flex flex-col gap-1">
 			<h2 id="transfer-settings" class="text-lead font-medium text-foreground">Transfer</h2>
@@ -272,22 +340,10 @@
 		</div>
 
 		<div class="flex flex-col gap-1.5">
-			<span id="verify-label" class="text-label font-medium text-foreground">Verify</span>
-			<div role="group" aria-labelledby="verify-label" class="flex flex-wrap gap-1">
-				{#each VERIFY_CHOICES as choice (choice.value)}
-					<button
-						type="button"
-						aria-pressed={verifyValue === choice.value}
-						class={SEGMENT}
-						disabled={!canSave || fieldSaving}
-						onclick={() => void setField('verify', choice.value)}
-					>
-						{choice.label}
-					</button>
-				{/each}
-			</div>
+			<span class="text-label font-medium text-foreground">Verify</span>
 			<p class="text-caption text-muted-foreground">
-				{VERIFY_CHOICES.find((c) => c.value === verifyValue)?.note ?? ''} The default is Standard.
+				Every copy is hashed byte for byte on both ends before the phone copy is touched. There is
+				no weaker mode to choose.
 			</p>
 		</div>
 
@@ -308,6 +364,75 @@
 			</div>
 			<p class="text-caption text-muted-foreground">
 				{TRANSPORT_CHOICES.find((c) => c.value === transportValue)?.note ?? ''} The default is Auto.
+			</p>
+		</div>
+
+		{#if fieldError}
+			<p class="text-body text-state-failed" role="alert">{fieldError}</p>
+		{/if}
+	</section>
+
+	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="advanced">
+		<div class="flex flex-col gap-1">
+			<h2 id="advanced" class="text-lead font-medium text-foreground">Advanced</h2>
+			<p class={PROSE}>{APPLIES_NEXT} Both values are checked before the engine sees them.</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<Label
+				for="space-headroom"
+				class="text-label font-medium tracking-normal text-foreground normal-case"
+			>
+				Free-space reserve
+			</Label>
+			<Input
+				id="space-headroom"
+				type="number"
+				min="0"
+				max="0.9"
+				step="0.01"
+				value={headroomValue}
+				class="h-8 w-32 rounded-control border border-input bg-background px-2 font-mono text-label tabular-nums"
+				disabled={!canSave || fieldSaving}
+				onchange={(event) =>
+					void setBounded(
+						'space_headroom',
+						event.currentTarget.value,
+						isHeadroom,
+						'a fraction from 0 to 0.9'
+					)}
+			/>
+			<p class="text-caption text-muted-foreground" data-numeric>
+				Fraction of the drive kept free before a pull is refused. 0 to 0.9; the default is 0.02.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<Label
+				for="quiet-seconds"
+				class="text-label font-medium tracking-normal text-foreground normal-case"
+			>
+				Quiet period
+			</Label>
+			<Input
+				id="quiet-seconds"
+				type="number"
+				min="0"
+				step="1"
+				value={quietValue}
+				class="h-8 w-32 rounded-control border border-input bg-background px-2 font-mono text-label tabular-nums"
+				disabled={!canSave || fieldSaving}
+				onchange={(event) =>
+					void setBounded(
+						'quiet_seconds',
+						event.currentTarget.value,
+						isQuietSeconds,
+						'a whole number of seconds, 0 or more'
+					)}
+			/>
+			<p class="text-caption text-muted-foreground" data-numeric>
+				Seconds a phone file must stay untouched before it is treated as downloaded. The default
+				is 120.
 			</p>
 		</div>
 

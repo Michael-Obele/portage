@@ -1,6 +1,6 @@
 /**
  * The Settings page's bounded controls. Bounds mirror `FIELD_SCHEMAS` in
- * `src/config/schema.ts`: jobs 1 to 8 (default 3), verify and transport picklists.
+ * `src/config/schema.ts`.
  */
 import { describe, expect, test } from 'bun:test';
 
@@ -8,8 +8,9 @@ import {
 	APPLIES_NEXT,
 	JOBS_CHOICES,
 	TRANSPORT_CHOICES,
-	VERIFY_CHOICES,
-	isJobs
+	isHeadroom,
+	isJobs,
+	isQuietSeconds
 } from '#lib/../routes/settings/settings-fields.ts';
 
 describe('jobs control', () => {
@@ -27,12 +28,27 @@ describe('jobs control', () => {
 	});
 });
 
-describe('verify and transport controls', () => {
-	test('verify offers the two schema picklist values', () => {
-		expect(VERIFY_CHOICES.map((c) => c.value)).toEqual(['standard', 'paranoid']);
-		for (const choice of VERIFY_CHOICES) expect(choice.note.length).toBeGreaterThan(0);
+describe('bounded number controls', () => {
+	test('isHeadroom accepts only 0 to 0.9', () => {
+		expect(isHeadroom(0)).toBe(true);
+		expect(isHeadroom(0.02)).toBe(true);
+		expect(isHeadroom(0.9)).toBe(true);
+		expect(isHeadroom(-0.1)).toBe(false);
+		expect(isHeadroom(0.91)).toBe(false);
+		expect(isHeadroom(NaN)).toBe(false);
+		expect(isHeadroom('0.02')).toBe(false);
 	});
 
+	test('isQuietSeconds accepts only non-negative integers', () => {
+		expect(isQuietSeconds(0)).toBe(true);
+		expect(isQuietSeconds(120)).toBe(true);
+		expect(isQuietSeconds(-1)).toBe(false);
+		expect(isQuietSeconds(1.5)).toBe(false);
+		expect(isQuietSeconds('120')).toBe(false);
+	});
+});
+
+describe('transport control', () => {
 	test('transport offers the three schema picklist values', () => {
 		expect(TRANSPORT_CHOICES.map((c) => c.value)).toEqual(['auto', 'adb', 'rsync']);
 		for (const choice of TRANSPORT_CHOICES) expect(choice.note.length).toBeGreaterThan(0);

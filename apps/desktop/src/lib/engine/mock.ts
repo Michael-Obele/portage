@@ -33,7 +33,15 @@ import {
 	type PickFolderOptions
 } from '#lib/engine/client.ts';
 
-export type MockScenario = 'fresh' | 'run' | 'run-failed' | 'plan' | 'dupes' | 'purge' | 'doctor';
+export type MockScenario =
+	| 'fresh'
+	| 'run'
+	| 'run-failed'
+	| 'plan'
+	| 'dupes'
+	| 'purge'
+	| 'doctor'
+	| 'heavy';
 
 export const MOCK_PARAM = 'mock';
 
@@ -44,7 +52,8 @@ export const MOCK_SCENARIOS: readonly MockScenario[] = [
 	'plan',
 	'dupes',
 	'purge',
-	'doctor'
+	'doctor',
+	'heavy'
 ];
 
 /** The scenario named in a query string, or null when there is not one. */
@@ -72,6 +81,8 @@ export function describeScenario(scenario: MockScenario): string {
 			return 'purge plan with an unproven row';
 		case 'doctor':
 			return 'doctor with one failing check';
+		case 'heavy':
+			return 'heavy fixture for layout sweeps';
 	}
 }
 
@@ -778,6 +789,88 @@ export function mockPurgePlan(): PurgePlanFrame {
 	};
 }
 
+/** Enough rows to force real scrolling; the layout sweep needs pressure. */
+export function mockHeavyDupes(): DupesFrame {
+	const base = mockDupes();
+	const template = base.groups[0]!;
+	const groups = Array.from({ length: 300 }, (_, i) => {
+		const id = i + 1;
+		const members = Array.from({ length: 4 }, (_, j) => {
+			const m = template.members[j % template.members.length]!;
+			return {
+				...m,
+				key: `d${id}-${j}`,
+				path: `${DEST_ROOT}/Heavy/${id}/${j}.mkv`,
+				relative: `Heavy/${id}/${j}.mkv`,
+			};
+		});
+		return {
+			...template,
+			id,
+			label: `Heavy group ${id}`,
+			members,
+			reclaimableBytes: members.filter((m) => !m.keep).reduce((sum, m) => sum + m.size, 0),
+		};
+	});
+	const bytes = groups.reduce(
+		(sum, g) => sum + g.members.reduce((n, m) => n + m.size, 0),
+		0,
+	);
+	return {
+		...base,
+		groups,
+		tier1Count: groups.length,
+		tier2Count: 0,
+		tier3Count: 0,
+		reclaimableBytes: groups.reduce((sum, g) => sum + g.reclaimableBytes, 0),
+		scannedFiles: groups.length * 4,
+		scannedBytes: bytes,
+	};
+}
+
+export function mockHeavyPurgePlan(): PurgePlanFrame {
+	const base = mockPurgePlan();
+	const template = base.eligible[0]!;
+	const eligible = Array.from({ length: 200 }, (_, i) => ({
+		...template,
+		key: `hp${i}`,
+		srcPath: `${PHONE_ROOT}/Heavy/${i}.mkv`,
+		destPath: `${DEST_ROOT}/Heavy/${i}.mkv`,
+	}));
+	return {
+		...base,
+		eligible,
+		refused: Array.from({ length: 20 }, (_, i) => ({
+			srcPath: `${PHONE_ROOT}/Heavy/refused-${i}.mkv`,
+			reason: 'the drive copy is missing',
+		})),
+		bytesReclaimed: eligible.reduce((sum, f) => sum + f.size, 0),
+	};
+}
+
+export function mockHeavyPlan(): PlanResult {
+	const base = mockPlan();
+	const template = base.toTransfer[0]!;
+	const toTransfer = Array.from({ length: 300 }, (_, i) => ({
+		...template,
+		// The table keys rows by candidate path; a shared candidate collapses 300 rows into one.
+		candidate: {
+			...template.candidate,
+			srcPath: `${PHONE_ROOT}/Heavy/${i}.mkv`,
+			relative: `Heavy/${i}.mkv`,
+		},
+		destPath: `${DEST_ROOT}/Heavy/${i}.mkv`,
+		destNorm: `heavy/${i}.mkv`,
+	}));
+	return {
+		...base,
+		toTransfer,
+		files: [...toTransfer, ...base.skipped],
+		bytesTotal: toTransfer.reduce((sum, f) => sum + f.bytes, 0),
+		fileCount: toTransfer.length + base.skipped.length,
+	};
+}
+
 export function mockDoctor(): DoctorFrame {
 	return {
 		v: PROTOCOL_VERSION,
@@ -952,7 +1045,7 @@ class MockEngine implements EnginePort {
 				return { devices: 1, total: 0, counts };
 			}
 			case 'plan': {
-				const plan = mockPlan();
+				const plan = this.scenario === 'heavy' ? mockHeavyPlan() : mockPlan();
 				this.emit(frame('plan', { plan }));
 				return {
 					fileCount: plan.fileCount,
@@ -965,7 +1058,7 @@ class MockEngine implements EnginePort {
 				};
 			}
 			case 'dupes.scan': {
-				const dupes = mockDupes();
+				const dupes = this.scenario === 'heavy' ? mockHeavyDupes() : mockDupes();
 				this.emit(dupes);
 				// The engine answers at once and reports in a frame; the fixture
 				// says the same so the screen's wait is exercised here too.
@@ -985,7 +1078,7 @@ class MockEngine implements EnginePort {
 				};
 			}
 			case 'purge.plan': {
-				const purge = mockPurgePlan();
+				const purge = this.scenario === 'heavy' ? mockHeavyPurgePlan() : mockPurgePlan();
 				this.emit(purge);
 				return {
 					planId: purge.planId,
@@ -1273,6 +1366,11 @@ class MockEngine implements EnginePort {
 				return;
 			case 'doctor':
 				this.emit(frame('doctor', mockDoctor()));
+				return;
+			case 'heavy':
+				this.emit(frame('plan', { plan: mockHeavyPlan() }));
+				this.emit(frame('dupes', mockHeavyDupes()));
+				this.emit(frame('purgePlan', mockHeavyPurgePlan()));
 				return;
 			case 'run':
 			case 'run-failed':
