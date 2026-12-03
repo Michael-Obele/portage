@@ -4,12 +4,16 @@
  * and it moves to trash after validation, never deletes. Every §6 rule in
  * docs/dedupe.md is enforced here in code, with a test for each.
  */
-import { realpath, stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
-import { ensureDirTracked, moveFile, type ExecPath } from "#lib/util/durable.ts";
+import {
+  ensureDirTracked,
+  moveFile,
+  type ExecPath,
+} from "#lib/util/durable.ts";
 import { statSafe } from "#lib/util/fs.ts";
-import { probe, statDrive } from "#lib/util/probe.ts";
+import { probe, resolvesInside, statDrive } from "#lib/util/probe.ts";
 import {
   dirname,
   localDayKey,
@@ -23,10 +27,19 @@ import {
   suggestKeeper,
   type Candidate,
 } from "#lib/dedupe/tier1.ts";
-import { RESOLUTION_RANK, isMediaCandidate, resolutionFrom } from "#lib/dedupe/naming.ts";
+import {
+  RESOLUTION_RANK,
+  isMediaCandidate,
+  resolutionFrom,
+} from "#lib/dedupe/naming.ts";
 import { findSameEpisode } from "#lib/dedupe/tier2.ts";
 import { findSimilarNames } from "#lib/dedupe/similar.ts";
-import { defaultScanIo, resilientScanIo, type ScanIo, type WalkOutcome } from "#lib/dedupe/scan-io.ts";
+import {
+  defaultScanIo,
+  resilientScanIo,
+  type ScanIo,
+  type WalkOutcome,
+} from "#lib/dedupe/scan-io.ts";
 import {
   DEFAULT_LEVEL,
   DEFAULT_MODE,
@@ -36,6 +49,7 @@ import {
   type DupeReport,
   type MatchLevel,
   type ScanMode,
+  type SurvivorEvidence,
 } from "#lib/dedupe/types.ts";
 
 export interface ScanOptions {
@@ -111,7 +125,12 @@ async function collect(
   for (const candidate of outcome.candidates) {
     if (candidate.size === 0) continue;
     if (isProtected(candidate.relative)) continue;
-    if (candidate.relative.split("/").some((s) => ALWAYS_EXCLUDED_DIRS.includes(s))) continue;
+    if (
+      candidate.relative
+        .split("/")
+        .some((s) => ALWAYS_EXCLUDED_DIRS.includes(s))
+    )
+      continue;
     candidates.push(candidate);
     bytes += candidate.size;
   }
@@ -130,7 +149,12 @@ function filterOutcome(outcome: WalkOutcome): WalkOutcome {
   for (const candidate of outcome.candidates) {
     if (candidate.size === 0) continue;
     if (isProtected(candidate.relative)) continue;
-    if (candidate.relative.split("/").some((s) => ALWAYS_EXCLUDED_DIRS.includes(s))) continue;
+    if (
+      candidate.relative
+        .split("/")
+        .some((s) => ALWAYS_EXCLUDED_DIRS.includes(s))
+    )
+      continue;
     candidates.push(candidate);
     bytes += candidate.size;
   }
@@ -189,7 +213,8 @@ function showStem(relative: string): string {
  * No bare `hd`/`sd`: `SD Gundam` is a show and `HD` is a plausible folder, and
  * stripping them merged two real titles.
  */
-const RESOLUTION_WORD = /\b(?:2160p|1440p|1080p|720p|576p|480p|360p|4k|uhd|fhd)\b/gi;
+const RESOLUTION_WORD =
+  /\b(?:2160p|1440p|1080p|720p|576p|480p|360p|4k|uhd|fhd)\b/gi;
 
 /** @returns the relatives flagged as truncated. */
 export function flagTruncated(candidates: Candidate[]): Set<string> {
@@ -203,7 +228,10 @@ export function flagTruncated(candidates: Candidate[]): Set<string> {
     // `1080p` meet. The file's own tag wins over the folder's, or a `720p/`
     // shelf above a `1080p` file put it in the wrong class and flagged it.
     const resolution = resolutionFrom(name) ?? resolutionFrom(c.relative);
-    const rank = resolution === null ? "unknown" : String(RESOLUTION_RANK[resolution] ?? resolution);
+    const rank =
+      resolution === null
+        ? "unknown"
+        : String(RESOLUTION_RANK[resolution] ?? resolution);
     const key = `${showStem(c.relative)}|${rank}`;
     const list = byStem.get(key);
     if (list) list.push(c);
@@ -225,8 +253,11 @@ export function flagTruncated(candidates: Candidate[]): Set<string> {
       const median =
         others.length % 2 === 1
           ? (others[(others.length - 1) / 2] as number)
-          : ((others[others.length / 2 - 1] as number) + (others[others.length / 2] as number)) / 2;
-      if (median > 0 && c.size < median * TRUNCATED_FRACTION) flagged.add(c.path);
+          : ((others[others.length / 2 - 1] as number) +
+              (others[others.length / 2] as number)) /
+            2;
+      if (median > 0 && c.size < median * TRUNCATED_FRACTION)
+        flagged.add(c.path);
     }
   }
   return flagged;
@@ -243,19 +274,30 @@ function electKeeper(members: DupeMember[], suggest: boolean): void {
   if (!suggest) return;
   const largest = Math.max(...members.map((member) => member.size));
   const viable = members.filter(
-    (member) => member.suspicious === null && (largest <= 0 || member.size >= largest * KEEPER_SIZE_FLOOR),
+    (member) =>
+      member.suspicious === null &&
+      (largest <= 0 || member.size >= largest * KEEPER_SIZE_FLOOR),
   );
   const best = [...viable].sort(
-    (a, b) => b.size - a.size || (b.mtime ?? 0) - (a.mtime ?? 0) || (a.path < b.path ? -1 : 1),
+    (a, b) =>
+      b.size - a.size ||
+      (b.mtime ?? 0) - (a.mtime ?? 0) ||
+      (a.path < b.path ? -1 : 1),
   )[0];
   if (best) best.keep = true;
 }
 
 /** Read-only. See the header. */
 export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
-  const resilient = resilientScanIo(opts.io ?? defaultScanIo(), opts.onProgress);
+  const resilient = resilientScanIo(
+    opts.io ?? defaultScanIo(),
+    opts.onProgress,
+  );
   const io = resilient.io;
-  const walked = opts.walk !== undefined ? filterOutcome(opts.walk) : await collect(opts.roots, io, opts.signal);
+  const walked =
+    opts.walk !== undefined
+      ? filterOutcome(opts.walk)
+      : await collect(opts.roots, io, opts.signal);
   opts.onWalk?.(walked);
   const { candidates, bytes } = walked;
   const suggest = opts.suggest !== false;
@@ -268,75 +310,89 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
   let nextId = 1;
   let unreadableFiles = 0;
   let comparedNames = 0;
+  let fuzzyBudgetExhausted = false;
 
-  const mode: ScanMode = opts.mode ?? (opts.tier !== undefined ? "identical" : DEFAULT_MODE);
+  const mode: ScanMode =
+    opts.mode ?? (opts.tier !== undefined ? "identical" : DEFAULT_MODE);
   const level: MatchLevel = opts.level ?? DEFAULT_LEVEL;
 
   if (mode === "identical") {
     if (opts.tier !== 2) {
       opts.onProgress?.("tier 1: looking for byte-identical files");
-      const identical = await findByteIdentical(candidates, opts.onProgress, io, opts.signal);
-    unreadableFiles += identical.unreadable;
-    for (const members of identical.groups) {
-      if (!suggest) members.forEach((m) => (m.keep = false));
-      for (const m of members) {
-        if (truncatedPaths.has(m.path)) m.suspicious = "truncated";
-        // §6 rule 11: a truncated file is never the keeper.
-        if (m.suspicious) m.keep = false;
-        if (m.suspicious) truncated.push(m.relative);
+      const identical = await findByteIdentical(
+        candidates,
+        opts.onProgress,
+        io,
+        opts.signal,
+      );
+      unreadableFiles += identical.unreadable;
+      for (const members of identical.groups) {
+        if (!suggest) members.forEach((m) => (m.keep = false));
+        for (const m of members) {
+          if (truncatedPaths.has(m.path)) m.suspicious = "truncated";
+          // §6 rule 11: a truncated file is never the keeper.
+          if (m.suspicious) m.keep = false;
+          if (m.suspicious) truncated.push(m.relative);
+        }
+        const keeper = suggestKeeper(
+          members.filter((m) => m.suspicious === null),
+        );
+        if (suggest && keeper) keeper.keep = true;
+        groups.push(
+          toGroup(
+            members,
+            1,
+            null,
+            "byte-identical: same size and same sha256 over the whole file",
+            nextId++,
+          ),
+        );
       }
-      const keeper = suggestKeeper(
-        members.filter((m) => m.suspicious === null),
-      );
-      if (suggest && keeper) keeper.keep = true;
-      groups.push(
-        toGroup(
-          members,
-          1,
-          null,
-          "byte-identical: same size and same sha256 over the whole file",
-          nextId++,
-        ),
-      );
-    }
     }
 
     if (opts.tier !== 1) {
       opts.onProgress?.("tier 2: looking for the same episode in two releases");
-    const seen = new Set(groups.flatMap((g) => g.members.map((m) => m.path)));
-    const sameEpisode = await findSameEpisode(candidates, seen, opts.onProgress, suggest);
-    // Only MEDIA files that could not be read as an episode land here. A parsed
-    // file with no sibling is not a failure, and a `.zip` was never a candidate
-    // for an episode number in the first place.
-    unparsed.push(...sameEpisode.unparsed);
-    for (const { members, label } of sameEpisode.groups) {
-      for (const m of members) {
-        if (truncatedPaths.has(m.path)) m.suspicious = "truncated";
-        if (m.suspicious) truncated.push(m.relative);
-      }
-      // A flagged keeper is re-elected through the floor, not taken from array
-      // order (an 89/300/25 MB group promoted the 25 MB file at 28 %). The
-      // existing rank is kept, so only a FLAGGED keeper is re-elected.
-      const chosen = members.find((member) => member.keep);
-      if (chosen !== undefined && chosen.suspicious !== null) {
-        electKeeper(members, suggest);
-      }
-      groups.push(
-        toGroup(
-          members,
-          2,
-          label,
-          "same episode, different release — needs a human decision",
-          nextId++,
-        ),
+      const seen = new Set(groups.flatMap((g) => g.members.map((m) => m.path)));
+      const sameEpisode = await findSameEpisode(
+        candidates,
+        seen,
+        opts.onProgress,
+        suggest,
       );
-    }
+      // Only MEDIA files that could not be read as an episode land here. A parsed
+      // file with no sibling is not a failure, and a `.zip` was never a candidate
+      // for an episode number in the first place.
+      unparsed.push(...sameEpisode.unparsed);
+      for (const { members, label } of sameEpisode.groups) {
+        for (const m of members) {
+          if (truncatedPaths.has(m.path)) m.suspicious = "truncated";
+          if (m.suspicious) truncated.push(m.relative);
+        }
+        // A flagged keeper is re-elected through the floor, not taken from array
+        // order (an 89/300/25 MB group promoted the 25 MB file at 28 %). The
+        // existing rank is kept, so only a FLAGGED keeper is re-elected.
+        const chosen = members.find((member) => member.keep);
+        if (chosen !== undefined && chosen.suspicious !== null) {
+          electKeeper(members, suggest);
+        }
+        groups.push(
+          toGroup(
+            members,
+            2,
+            label,
+            "same episode, different release — needs a human decision",
+            nextId++,
+          ),
+        );
+      }
     }
   } else {
     // Name modes read no file content: the walk already gave every name and
     // size, and this stage only compares text.
     opts.onProgress?.(
-      mode === "name-and-size" ? "comparing names and sizes" : "comparing names",
+      mode === "name-and-size"
+        ? "comparing names and sizes"
+        : "comparing names",
     );
     const similar = findSimilarNames(candidates, {
       mode,
@@ -345,6 +401,7 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
     comparedNames = similar.compared;
+    fuzzyBudgetExhausted = similar.budgetExhausted;
     for (const found of similar.groups) {
       for (const member of found.members) {
         if (truncatedPaths.has(member.path)) {
@@ -375,6 +432,7 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
     mode,
     level,
     comparedNames,
+    fuzzyBudgetExhausted,
     reclaimableBytes: groups.reduce((n, g) => n + g.reclaimableBytes, 0),
     scannedFiles: candidates.length,
     scannedBytes: bytes,
@@ -417,14 +475,31 @@ export async function driveRootFor(root: string): Promise<string> {
   return at === "/" ? start : at;
 }
 
-/** A symlinked parent can send a rename off the drive; the lexical gate cannot see it. */
-async function resolvesInside(
+export type RegularStat =
+  | { kind: "ok"; size: number; mtime: number | null }
+  | { kind: "missing" }
+  | { kind: "unreadable" }
+  | { kind: "not-a-file" };
+
+/** `stat` follows links; `lstat` stops a symlink posing as a surviving file. */
+export async function statRegularDrive(
   root: string,
-  dir: string,
-  probeRoot: string,
-): Promise<boolean> {
-  const real = await probe(probeRoot, `realpath ${dir}`, () => realpath(dir));
-  return real.kind === "ok" && resolveInside(root, real.value) !== null;
+  path: string,
+): Promise<RegularStat> {
+  const seen = await statDrive(root, path);
+  if (seen.kind !== "ok") return seen;
+  if (!seen.value.isFile) return { kind: "not-a-file" };
+  const actual = await probe(root, `lstat ${path}`, () => lstat(path));
+  if (actual.kind === "unreadable") return { kind: "unreadable" };
+  if (actual.kind === "missing" || !actual.value.isFile()) {
+    return { kind: "not-a-file" };
+  }
+  return {
+    kind: "ok",
+    size: seen.value.size,
+    mtime:
+      seen.value.mtimeMs > 0 ? Math.round(seen.value.mtimeMs / 1000) : null,
+  };
 }
 
 export interface ApplyOptions {
@@ -460,6 +535,38 @@ export async function applySelection(
     opts.trashRoot ??
     `${opts.destRoot}/.portage/trash/${localDayKey(new Date(opts.now ?? Date.now()))}`;
   const sourceRoot = opts.sourceRoot ?? (await driveRootFor(opts.destRoot));
+  let evidence: SurvivorEvidence[] = [];
+
+  // A report may name a survivor anywhere. No file moves until EVERY proposed
+  // survivor is proved to sit on the drive whose last copy it is meant to guard.
+  for (const raw of selected) {
+    const group = report.groups.find((g) =>
+      g.members.some((m) => m.path === raw),
+    );
+    if (group === undefined || known.get(raw) === undefined) continue;
+    // The mover already refuses a selected file outside its boundary; do not
+    // hide that reason behind a complaint about the file it was paired with.
+    const target = resolveInside(sourceRoot, raw);
+    if (
+      target === null ||
+      !(await resolvesInside(sourceRoot, dirname(target), opts.destRoot))
+    ) {
+      continue;
+    }
+    for (const other of group.members) {
+      if (other.path === raw || pathsIncludes(selected, other.path)) continue;
+      if (!(await survivorInBoundary(opts.destRoot, sourceRoot, other.path))) {
+        return {
+          moved: [],
+          refused: selected.map((path) => ({
+            path,
+            reason: `a reported survivor is outside the source boundary; nothing was moved`,
+          })),
+          bytesMoved: 0,
+        };
+      }
+    }
+  }
 
   for (const raw of selected) {
     const member = known.get(raw);
@@ -492,7 +599,8 @@ export async function applySelection(
     if (!(await resolvesInside(sourceRoot, dirname(target), opts.destRoot))) {
       result.refused.push({
         path: raw,
-        reason: "the source folder resolves outside the drive; nothing was moved",
+        reason:
+          "the source folder resolves outside the drive; nothing was moved",
       });
       continue;
     }
@@ -505,8 +613,16 @@ export async function applySelection(
     const group = report.groups.find((g) =>
       g.members.some((m) => m.path === raw),
     );
+    evidence = [];
     if (group) {
-      const check = await checkSurvivors(opts.destRoot, group, raw, selected);
+      const check = await checkSurvivors(
+        opts.destRoot,
+        sourceRoot,
+        group,
+        raw,
+        selected,
+      );
+      evidence = check.evidence;
       if (check.survivors === 0) {
         // A copy that could not be read may still exist: say so, not "last copy".
         result.refused.push({
@@ -549,8 +665,24 @@ export async function applySelection(
       if (!(await resolvesInside(opts.destRoot, dirname(to), opts.destRoot))) {
         result.refused.push({
           path: raw,
-          reason: "the trash folder resolves outside dest_root; nothing was moved",
+          reason:
+            "the trash folder resolves outside dest_root; nothing was moved",
         });
+        continue;
+      }
+      // The report is a lead. The bytes about to move are measured here, not read
+      // from a scan that may have happened hours ago.
+      const source = await statRegularDrive(opts.destRoot, target);
+      if (source.kind !== "ok" || source.size !== member.size) {
+        const reason =
+          source.kind === "unreadable"
+            ? "the source could not be read; nothing was moved"
+            : source.kind === "missing"
+              ? "the source is gone; nothing was moved"
+              : source.kind === "not-a-file"
+                ? "the source is not a regular file; nothing was moved"
+                : `the source changed size since the report (expected ${member.size}, found ${source.size}); nothing was moved`;
+        result.refused.push({ path: raw, reason });
         continue;
       }
       const moveOutcome = await moveFile(opts.destRoot, target, to);
@@ -558,8 +690,13 @@ export async function applySelection(
         result.refused.push({ path: raw, reason: moveOutcome.reason });
         continue;
       }
-      result.moved.push({ from: target, to, bytes: member.size });
-      result.bytesMoved += member.size;
+      result.moved.push({
+        from: target,
+        to,
+        bytes: source.size,
+        ...(evidence.length > 0 ? { survivors: evidence } : {}),
+      });
+      result.bytesMoved += source.size;
     } catch (err) {
       result.refused.push({
         path: raw,
@@ -570,31 +707,74 @@ export async function applySelection(
   return result;
 }
 
+/** Lexical containment plus the real parent: both must name the same drive. */
+async function survivorInBoundary(
+  root: string,
+  sourceRoot: string,
+  path: string,
+): Promise<boolean> {
+  return (
+    resolveInside(sourceRoot, path) !== null &&
+    (await resolvesInside(sourceRoot, dirname(path), root))
+  );
+}
+
 export interface SurvivorCheck {
   survivors: number;
   unreadable: boolean;
+  /** Reported survivors the source boundary does not vouch for. */
+  outside: string[];
+  /** Real files only, with what a later empty must find on disk again. */
+  evidence: SurvivorEvidence[];
   /** Each candidate carries the path that read it (R4.13). */
-  candidates: { file: string; seen: "ok" | "missing" | "unreadable"; path: ExecPath }[];
+  candidates: {
+    file: string;
+    seen: "ok" | "missing" | "unreadable";
+    path: ExecPath;
+  }[];
   path: ExecPath;
 }
 
 /** Re-reads the other members of `group` on disk. Selected members do not count as survivors. */
 export async function checkSurvivors(
   destRoot: string,
+  sourceRoot: string,
   group: DupeGroup,
   raw: string,
   selected: readonly string[],
 ): Promise<SurvivorCheck> {
-  const check: SurvivorCheck = { survivors: 0, unreadable: false, candidates: [], path: "typescript" };
+  const check: SurvivorCheck = {
+    survivors: 0,
+    unreadable: false,
+    outside: [],
+    evidence: [],
+    candidates: [],
+    path: "typescript",
+  };
   for (const other of group.members) {
     if (other.path === raw) continue;
     if (pathsIncludes(selected, other.path)) continue;
-    const seen = await statDrive(destRoot, other.path);
-    if (seen.kind === "ok") check.survivors += 1;
-    else if (seen.kind === "unreadable") check.unreadable = true;
+    if (!(await survivorInBoundary(destRoot, sourceRoot, other.path))) {
+      check.outside.push(other.path);
+      continue;
+    }
+    const seen = await statRegularDrive(destRoot, other.path);
+    if (seen.kind === "ok") {
+      check.survivors += 1;
+      check.evidence.push({
+        path: other.path,
+        size: seen.size,
+        mtime: seen.mtime,
+      });
+    } else if (seen.kind === "unreadable") check.unreadable = true;
     check.candidates.push({
       file: other.path,
-      seen: seen.kind === "ok" ? "ok" : seen.kind === "unreadable" ? "unreadable" : "missing",
+      seen:
+        seen.kind === "ok"
+          ? "ok"
+          : seen.kind === "unreadable"
+            ? "unreadable"
+            : "missing",
       path: "typescript",
     });
   }

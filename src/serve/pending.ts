@@ -41,6 +41,14 @@ export interface PendingEntry {
   trashDays?: TrashDay[];
   /** Files sitting directly in the trash root — outside any day folder. */
   trashLoose?: string[];
+  /** Sizes of the loose files, so a re-ask prices only the authorized ones. */
+  trashLooseEntries?: Array<{ path: string; size: number }>;
+  /**
+   * The scope this reading authorized. Fixed at status time: a later fresh
+   * reading may refresh the display, but never widen what a confirm can delete.
+   */
+  authorizedTrashDays?: string[];
+  authorizedTrashLoose?: string[];
   /** The plan a send confirm starts. Removed when its job starts, so it runs once. */
   send?: SendPendingRecord;
 }

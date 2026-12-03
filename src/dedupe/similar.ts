@@ -30,8 +30,7 @@ export const MATCH_THRESHOLD: Record<MatchLevel, number> = {
 /**
  * How many fuzzy name pairs one scan will evaluate. Exact names are found with a
  * map and are always complete; fuzzy comparison is quadratic inside a bucket, so
- * it runs on a budget and `compared` reports how much was looked at, because a
- * silent stop would be a lie.
+ * it runs on a budget and reports when it stopped rather than implying completeness.
  */
 export const FUZZY_PAIR_BUDGET = 500_000;
 
@@ -108,7 +107,10 @@ function folderOf(relative: string): string | null {
 /** Derive the comparison facts for one candidate. Does no IO. */
 export function factsOf(candidate: Candidate): NameFacts {
   const name = baseName(candidate.relative);
-  const parsed: NameKey | null = parseMediaName(name, folderOf(candidate.relative)).key;
+  const parsed: NameKey | null = parseMediaName(
+    name,
+    folderOf(candidate.relative),
+  ).key;
   const normalised = normaliseName(name);
   return {
     path: candidate.path,
@@ -150,7 +152,8 @@ export function classifyPair(
   // A declared region is identity: `The Office [US]` is not `[UK]`, whatever
   // the names measure. Checked before anything else because it is a certainty,
   // not a distance.
-  if (a.region !== null && b.region !== null && a.region !== b.region) return null;
+  if (a.region !== null && b.region !== null && a.region !== b.region)
+    return null;
 
   // Both parsed as an episode: only the SAME episode may group.
   if (a.episode !== null && b.episode !== null) {
@@ -181,7 +184,8 @@ export function classifyPair(
   // name contained in a longer one that adds at most two words is the same file.
   const wordsA = a.normalised.split(" ");
   const wordsB = b.normalised.split(" ");
-  const [small, big] = wordsA.length <= wordsB.length ? [wordsA, wordsB] : [wordsB, wordsA];
+  const [small, big] =
+    wordsA.length <= wordsB.length ? [wordsA, wordsB] : [wordsB, wordsA];
   const bigSet = new Set(big);
   if (
     small.length >= 2 &&
@@ -225,10 +229,15 @@ export interface SimilarResult {
   groups: NameGroup[];
   /** Distinct names the fuzzy stage actually looked at. Honest, not implied. */
   compared: number;
+  /** True when the pair budget stopped the fuzzy stage before it finished. */
+  budgetExhausted: boolean;
 }
 
 /** Bucket by an arbitrary key, preserving order. */
-function groupBy(items: readonly number[], key: (index: number) => string): number[][] {
+function groupBy(
+  items: readonly number[],
+  key: (index: number) => string,
+): number[][] {
   const map = new Map<string, number[]>();
   for (const item of items) {
     const k = key(item);
@@ -327,6 +336,7 @@ export function findSimilarNames(
   };
 
   let compared = 0;
+  let pairs = 0;
   let budgetSpent = false;
 
   for (const byName of buckets.values()) {
@@ -344,26 +354,33 @@ export function findSimilarNames(
       }
       remember(first, {
         score: 1,
-        reason: opts.mode === "name-and-size" ? "same name and size" : "same name",
+        reason:
+          opts.mode === "name-and-size" ? "same name and size" : "same name",
       });
     }
 
     // Then fuzzy, between distinct names, on a shared budget.
-    if (byName.size < 2) continue;
+    if (byName.size < 2 || budgetSpent) continue;
     const names = [...byName.keys()];
+    compared += names.length;
     const firsts = names.map((name) => byName.get(name)?.[0] as number);
     outer: for (let i = 0; i < names.length; i += 1) {
       for (let j = i + 1; j < names.length; j += 1) {
         if (budgetSpent) break outer;
         if (opts.signal?.aborted) throw new Error("the scan was cancelled");
-        compared += 1;
-        if (compared > FUZZY_PAIR_BUDGET) {
+        pairs += 1;
+        if (pairs > FUZZY_PAIR_BUDGET) {
           budgetSpent = true;
           break outer;
         }
         const left = firsts[i] as number;
         const right = firsts[j] as number;
-        const verdict = classifyPair(facts[left] as NameFacts, facts[right] as NameFacts, opts.mode, opts.level);
+        const verdict = classifyPair(
+          facts[left] as NameFacts,
+          facts[right] as NameFacts,
+          opts.mode,
+          opts.level,
+        );
         if (verdict === null) continue;
         union(left, right);
         remember(left, verdict);
@@ -409,7 +426,8 @@ export function findSimilarNames(
   // Biggest opportunity first, so the screen opens on something worth reading.
   groups.sort(
     (a, b) =>
-      b.members.reduce((n, m) => n + m.size, 0) - a.members.reduce((n, m) => n + m.size, 0),
+      b.members.reduce((n, m) => n + m.size, 0) -
+      a.members.reduce((n, m) => n + m.size, 0),
   );
 
   opts.onProgress?.(
@@ -418,5 +436,5 @@ export function findSimilarNames(
       : `compared ${compared} distinct names`,
   );
 
-  return { groups, compared };
+  return { groups, compared, budgetExhausted: budgetSpent };
 }

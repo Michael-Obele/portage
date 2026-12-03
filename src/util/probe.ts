@@ -1,7 +1,9 @@
 // The one wrapper for drive calls. Every call gets a deadline, so a stuck drive
 // cannot hang the engine (R2.2). The breaker is per root, so one sick drive
 // stops work on that root and no other (EH-3).
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
+
+import { resolveInside } from "#lib/util/paths.ts";
 
 /** R2.2: deadline for one drive read. A probe waits longer only for flushes (EH-6). */
 export const PROBE_TIMEOUT_MS = 3_000;
@@ -26,6 +28,16 @@ export type ProbeResult<T> =
 /** 3000 gives "3 s", 50 gives "0.05 s". EH-13 names a deadline this way. */
 export function formatDeadline(ms: number): string {
   return `${Number((ms / 1000).toFixed(2))} s`;
+}
+
+/** A symlinked parent can send a write off the drive; the lexical gate cannot see it. */
+export async function resolvesInside(
+  root: string,
+  dir: string,
+  probeRoot: string = root,
+): Promise<boolean> {
+  const real = await probe(probeRoot, `realpath ${dir}`, () => realpath(dir));
+  return real.kind === "ok" && resolveInside(root, real.value) !== null;
 }
 
 export interface DriveStat {

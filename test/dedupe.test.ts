@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { applySelection, scanDuplicates } from "../src/dedupe/index.ts";
+import type { WalkOutcome } from "../src/dedupe/scan-io.ts";
+import type { Candidate } from "../src/dedupe/tier1.ts";
 import { sampleHash, sha256File } from "../src/util/hash.ts";
 import { relativePath, resolveInside } from "../src/util/paths.ts";
 
@@ -128,7 +130,9 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
       await put(root, "Anime/Show.S01E17.1080p.WEB-DL.mkv", 300_000);
       const report = await scanDuplicates({ roots: [root] });
       expect(report.truncated).toContain("Anime/Show.S01E13.1080p.WEB-DL.mkv");
-      expect(report.truncated).not.toContain("Anime/Show.S01E17.1080p.WEB-DL.mkv");
+      expect(report.truncated).not.toContain(
+        "Anime/Show.S01E17.1080p.WEB-DL.mkv",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -156,8 +160,16 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
     // it, the complete copy is what gets offered for the trash.
     const root = await drive();
     try {
-      const fragment = await put(root, "Anime/Show.S01E05.1080p.WEB-DL.mkv", 90_000);
-      const complete = await put(root, "Anime/Show.S01E05.720p.WEB-DL.mkv", 300_000);
+      const fragment = await put(
+        root,
+        "Anime/Show.S01E05.1080p.WEB-DL.mkv",
+        90_000,
+      );
+      const complete = await put(
+        root,
+        "Anime/Show.S01E05.720p.WEB-DL.mkv",
+        300_000,
+      );
       const report = await scanDuplicates({ roots: [root], tier: 2 });
       const group = report.groups[0];
       expect(group).toBeDefined();
@@ -176,9 +188,15 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
     try {
       await put(root, "Show [1080p]/Show.S01E01.1080p.WEB-DL.mkv", 89_000);
       await put(root, "Show [1080p]/Show.S01E02.1080p.WEB-DL.mkv", 300_000);
-      const tiny = await put(root, "Show [720p]/Show.S01E01.720p.WEB-DL.mkv", 25_000);
+      const tiny = await put(
+        root,
+        "Show [720p]/Show.S01E01.720p.WEB-DL.mkv",
+        25_000,
+      );
       const report = await scanDuplicates({ roots: [root], tier: 2 });
-      expect(report.truncated).toContain("Show [1080p]/Show.S01E01.1080p.WEB-DL.mkv");
+      expect(report.truncated).toContain(
+        "Show [1080p]/Show.S01E01.1080p.WEB-DL.mkv",
+      );
       for (const group of report.groups) {
         const keeper = group.members.find((m) => m.keep);
         expect(keeper?.path).not.toBe(tiny);
@@ -193,7 +211,11 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
     try {
       await put(root, "Anime/Show.S01E05.1080p.WEB-DL.mkv", 300_000);
       await put(root, "Anime/Show.S01E05.1080p.BluRay.mkv", 320_000);
-      const report = await scanDuplicates({ roots: [root], tier: 2, suggest: false });
+      const report = await scanDuplicates({
+        roots: [root],
+        tier: 2,
+        suggest: false,
+      });
       expect(report.groups).toHaveLength(1);
       expect(report.groups[0]?.members.filter((m) => m.keep)).toHaveLength(0);
     } finally {
@@ -206,7 +228,11 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
     try {
       await put(root, "Anime/Show.S01E05.1080p.WEB-DL.a.mkv", 90_000);
       await put(root, "Anime/Show.S01E05.1080p.WEB-DL.b.mkv", 95_000);
-      const complete = await put(root, "Anime/Show.S01E05.1080p.HDTV.mkv", 300_000);
+      const complete = await put(
+        root,
+        "Anime/Show.S01E05.1080p.HDTV.mkv",
+        300_000,
+      );
       const report = await scanDuplicates({ roots: [root], tier: 2 });
       const keeper = report.groups[0]?.members.find((m) => m.keep);
       expect(keeper?.path).toBe(complete);
@@ -223,7 +249,9 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
     try {
       // The same RATIOS at a thousandth of the bytes: only the ratios matter,
       // and writing 3.5 GB to exercise a comparison would be absurd.
-      const sizes = [144, 192, 213, 249, 251, 276, 289, 294, 295, 301, 302, 341, 378];
+      const sizes = [
+        144, 192, 213, 249, 251, 276, 289, 294, 295, 301, 302, 341, 378,
+      ];
       for (let i = 0; i < sizes.length; i += 1) {
         const episode = String(13 + i).padStart(2, "0");
         await put(
@@ -259,7 +287,9 @@ describe("§6 rule 11 — truncation is a problem, not a duplicate", () => {
       await put(root, "Anime/Show S1/Show S1 - E01 [1080p].mkv", 900_000);
       await put(root, "Anime/Show S1/Show S1 - E02 [1080p].mkv", 90_000);
       const report = await scanDuplicates({ roots: [root] });
-      expect(report.truncated).toContain("Anime/Show S1/Show S1 - E02 [1080p].mkv");
+      expect(report.truncated).toContain(
+        "Anime/Show S1/Show S1 - E02 [1080p].mkv",
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -281,7 +311,9 @@ describe("§5 — tier 2 groups what it can and never guesses the rest", () => {
       const labels = report.groups.map((g) => g.label);
       expect(labels).toContain('S01E07 "Frieren"');
       // Two different episodes never meet, whatever their titles say.
-      expect(labels.some((label) => (label ?? "").includes("S01E08"))).toBe(false);
+      expect(labels.some((label) => (label ?? "").includes("S01E08"))).toBe(
+        false,
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -446,17 +478,24 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
       const report = await scanDuplicates({ roots: [root], mode: "identical" });
       // The member whose trash path the squatter occupies — order is the
       // engine's, so pick by path rather than by index.
-      const target = report.groups[0]!.members.find((m) => m.path.endsWith("/Anime/x.mkv"))!.path;
+      const target = report.groups[0]!.members.find((m) =>
+        m.path.endsWith("/Anime/x.mkv"),
+      )!.path;
 
       const trashRoot = join(root, ".portage/trash/2026-10-03");
       const occupied = join(trashRoot, "Anime/x.mkv");
       await mkdir(join(trashRoot, "Anime"), { recursive: true });
       await Bun.write(occupied, "squatter");
 
-      const result = await applySelection(report, [target], { destRoot: root, trashRoot });
+      const result = await applySelection(report, [target], {
+        destRoot: root,
+        trashRoot,
+      });
 
       expect(result.moved).toHaveLength(0);
-      expect(result.refused[0]?.reason).toContain("already exists in the trash");
+      expect(result.refused[0]?.reason).toContain(
+        "already exists in the trash",
+      );
       // Both the squatter and the source are untouched.
       expect(await Bun.file(occupied).text()).toBe("squatter");
       expect(await Bun.file(target).exists()).toBe(true);
@@ -535,7 +574,11 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
       expect(result.moved[0]!.from).toBe(target.path);
       // The trash mirrors the path inside the drive, not inside dest_root.
       expect(result.moved[0]!.to).toBe(
-        join(root, ".portage/trash/2026-10-03", relativePath(tmpdir(), target.path)),
+        join(
+          root,
+          ".portage/trash/2026-10-03",
+          relativePath(tmpdir(), target.path),
+        ),
       );
       expect(await Bun.file(target.path).exists()).toBe(false);
       expect(await Bun.file(result.moved[0]!.to).exists()).toBe(true);
@@ -562,7 +605,9 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
         sourceRoot,
       });
       expect(result.moved).toHaveLength(0);
-      expect(result.refused[0]!.reason).toContain("source folder resolves outside the drive");
+      expect(result.refused[0]!.reason).toContain(
+        "source folder resolves outside the drive",
+      );
       expect(await Bun.file(realPath).exists()).toBe(true);
     } finally {
       await rm(sourceRoot, { recursive: true, force: true });
@@ -661,6 +706,190 @@ describe("survivor check", () => {
   });
 });
 
+describe("survivor evidence and stale sources", () => {
+  test("a survivor that became a directory is not a surviving copy", async () => {
+    const root = await drive();
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      const b = await put(root, "Anime/b/ep01.mkv", 4096);
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
+      await rm(b);
+      await mkdir(b);
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused[0]?.reason).toBe("would remove the last copy");
+      expect(await Bun.file(a).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a survivor that became a symlink is not a surviving copy", async () => {
+    const root = await drive();
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      const b = await put(root, "Anime/b/ep01.mkv", 4096);
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
+      const target = await put(root, "Anime/target.mkv", 4096);
+      await rm(b);
+      await symlink(target, b);
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused[0]?.reason).toBe("would remove the last copy");
+      expect(await Bun.file(a).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a source whose size changed since the report is refused without a move", async () => {
+    const root = await drive();
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      const b = await put(root, "Anime/b/ep01.mkv", 4096);
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
+      await Bun.write(a, new Uint8Array(8192).fill(0x41));
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.bytesMoved).toBe(0);
+      expect(result.refused[0]?.reason).toContain("changed size");
+      expect(await Bun.file(a).exists()).toBe(true);
+      expect(await Bun.file(b).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a real survivor moves measured bytes and records on-disk evidence", async () => {
+    const root = await drive();
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      const b = await put(root, "Anime/b/ep01.mkv", 4096);
+      const report = await scanDuplicates({ roots: [root], mode: "identical" });
+      // The survivor changed after the scan; the move must not price it from the
+      // report, and the evidence must say what is on disk now.
+      await Bun.write(b, new Uint8Array(8192).fill(0x42));
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.refused).toHaveLength(0);
+      expect(result.bytesMoved).toBe(4096);
+      expect(result.moved[0]).toMatchObject({ from: a, bytes: 4096 });
+      expect(result.moved[0]?.survivors).toEqual([
+        { path: b, size: 8192, mtime: expect.any(Number) },
+      ]);
+      expect(await Bun.file(a).exists()).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a survivor from outside the source boundary refuses the whole move", async () => {
+    const root = await drive();
+    const foreign = await mkdtemp(join(tmpdir(), "portage-foreign-"));
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      await put(root, "Anime/b/ep01.mkv", 4096);
+      const alien = await put(foreign, "b/ep01.mkv", 4096, 0x42);
+      const report = await scanDuplicates({ roots: [root] });
+      const group = report.groups.find((g) =>
+        g.members.some((m) => m.path === a),
+      );
+      const other = group?.members.find((m) => m.path !== a);
+      if (!group || !other) throw new Error("no pair to tamper with");
+      other.path = alien;
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused).toHaveLength(1);
+      expect(result.refused[0]?.reason).toContain("source boundary");
+      expect(await Bun.file(a).exists()).toBe(true);
+
+      const { checkSurvivors } = await import("../src/dedupe/index.ts");
+      const check = await checkSurvivors(root, root, group, a, [a]);
+      expect(check.survivors).toBe(0);
+      expect(check.outside).toEqual([alien]);
+    } finally {
+      await rm(foreign, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a survivor under a symlinked parent is not a drive survivor", async () => {
+    const root = await drive();
+    const foreign = await mkdtemp(join(tmpdir(), "portage-foreign-link-"));
+    try {
+      const a = await put(root, "Anime/a/ep01.mkv", 4096);
+      await put(root, "Anime/b/ep01.mkv", 4096);
+      await put(foreign, "b/ep01.mkv", 4096, 0x42);
+      await symlink(foreign, join(root, "link"));
+      const report = await scanDuplicates({ roots: [root] });
+      const group = report.groups.find((g) =>
+        g.members.some((m) => m.path === a),
+      );
+      const other = group?.members.find((m) => m.path !== a);
+      if (!group || !other) throw new Error("no pair to tamper with");
+      other.path = join(root, "link", "b/ep01.mkv");
+
+      const result = await applySelection(report, [a], { destRoot: root });
+
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused[0]?.reason).toContain("source boundary");
+      expect(await Bun.file(a).exists()).toBe(true);
+    } finally {
+      await rm(foreign, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a name scan past the fuzzy budget says so and counts names, not pairs", async () => {
+    const root = await drive();
+    try {
+      const candidates: Candidate[] = [];
+      for (let i = 0; i < 1010; i += 1) {
+        const relative = `Anime/Show.Episode.${String(i).padStart(4, "0")}.mkv`;
+        candidates.push({
+          root,
+          path: join(root, relative),
+          relative,
+          size: 1000,
+          mtime: null,
+        });
+      }
+      const walk: WalkOutcome = {
+        candidates,
+        bytes: candidates.length * 1000,
+        via: "glob",
+        elapsedMs: 0,
+        dirs: 1,
+        errors: [],
+        errorCount: 0,
+        deepest: null,
+        depthLimited: 0,
+        scannerError: null,
+      };
+
+      const report = await scanDuplicates({
+        roots: [root],
+        mode: "name",
+        walk,
+      });
+
+      expect(report.fuzzyBudgetExhausted).toBe(true);
+      expect(report.comparedNames).toBe(candidates.length);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("path name", () => {
   test("the copy-and-remove move names the TypeScript path", async () => {
     const root = await drive();
@@ -673,7 +902,9 @@ describe("path name", () => {
       };
       const { moveFile } = await import("../src/util/durable.ts");
 
-      const outcome = await moveFile(root, from, to, { rename: exdev as never });
+      const outcome = await moveFile(root, from, to, {
+        rename: exdev as never,
+      });
 
       expect(outcome).toMatchObject({ kind: "moved", via: "copy" });
       expect((outcome as { path?: string }).path).toBe("typescript");
@@ -693,7 +924,7 @@ describe("path name", () => {
       if (!group) throw new Error("no duplicate group");
       const { checkSurvivors } = await import("../src/dedupe/index.ts");
 
-      const check = await checkSurvivors(root, group, a, [a]);
+      const check = await checkSurvivors(root, root, group, a, [a]);
 
       expect(check.path).toBe("typescript");
       expect(check.survivors).toBe(2);

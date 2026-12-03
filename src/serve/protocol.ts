@@ -81,7 +81,10 @@ const SendFoldersSchema = v.variant("side", [
     path: v.string(),
   }),
 ]);
-const sendIdSchema = v.pipe(v.string(), v.minLength(1, "a send needs a sendId"));
+const sendIdSchema = v.pipe(
+  v.string(),
+  v.minLength(1, "a send needs a sendId"),
+);
 
 const sinceSchema = v.optional(v.string());
 const deviceFilterSchema = v.optional(v.string());
@@ -391,7 +394,9 @@ export const ScanIoSummarySchema = v.strictObject({
   dirs: v.number(),
   errors: v.array(v.strictObject({ path: v.string(), reason: v.string() })),
   errorCount: v.number(),
-  deepest: v.nullable(v.strictObject({ relative: v.string(), depth: v.number() })),
+  deepest: v.nullable(
+    v.strictObject({ relative: v.string(), depth: v.number() }),
+  ),
   depthLimited: v.number(),
   scannerError: v.nullable(v.string()),
 });
@@ -410,20 +415,16 @@ export const DupesFrameSchema = v.strictObject({
     v.picklist(["identical", "name", "name-and-size"]),
     "identical",
   ),
-  level: v.optional(
-    v.picklist(["exact", "high", "medium", "loose"]),
-    "high",
-  ),
+  level: v.optional(v.picklist(["exact", "high", "medium", "loose"]), "high"),
   /** Distinct names the fuzzy stage looked at. Zero for a hashing scan. */
   comparedNames: v.optional(v.number(), 0),
+  /** True when the fuzzy budget stopped early: near-misses may be missing. */
+  fuzzyBudgetExhausted: v.optional(v.boolean(), false),
   /**
    * How the scan ended. `done` carries a report; `cancelled` and `failed` do
    * not, and a screen must not paint them over an existing report.
    */
-  phase: v.optional(
-    v.picklist(["done", "cancelled", "failed"]),
-    "done",
-  ),
+  phase: v.optional(v.picklist(["done", "cancelled", "failed"]), "done"),
   message: v.optional(v.nullable(v.string()), null),
   durationMs: v.optional(v.number(), 0),
   /** True when the walk was reused, so the report can say it is cached. */
@@ -516,7 +517,12 @@ export const BrowseFrameSchema = v.strictObject({
 export const NeedsConfirmFrameSchema = v.strictObject({
   ...frameHeader("needsConfirm"),
   actionId: v.string(),
-  action: v.picklist(["dupes.apply", "purge.apply", "trash.empty", "send.start"]),
+  action: v.picklist([
+    "dupes.apply",
+    "purge.apply",
+    "trash.empty",
+    "send.start",
+  ]),
   paths: v.array(v.string()),
   count: v.number(),
   bytes: v.number(),
@@ -547,6 +553,8 @@ export const TrashFrameSchema = v.strictObject({
   looseBytes: v.number(),
   totalFiles: v.number(),
   totalBytes: v.number(),
+  /** Set when part of the trash could not be read — never means "empty". */
+  unreadable: v.optional(v.string()),
   /**
    * What this engine moved here, newest first, so it can be put back.
    *

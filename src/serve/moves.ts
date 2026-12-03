@@ -5,6 +5,8 @@
  * memory and capped; the files stay in `.portage/trash/<day>/` for manual undo.
  */
 
+import type { SurvivorEvidence } from "#lib/dedupe/types.ts";
+
 /** One file this engine moved into the trash. */
 export interface MoveRecord {
   /** Opaque, stable for the record's life. Names no path. */
@@ -20,23 +22,34 @@ export interface MoveRecord {
   size: number;
   /** The drive this move belongs to, so one drive's rows never show on another. */
   root: string;
+  /** Boundary that proved the survivor; checked again before any deletion. */
+  sourceRoot: string;
   /** The trash day folder it landed in (`2026-11-29`). */
   day: string;
   /** Seconds since epoch, so the screen can say "2 minutes ago". */
   at: number;
+  /** Why the move was safe; re-checked on disk before the trash is emptied. */
+  survivors?: SurvivorEvidence[];
 }
 
 /** What a screen is told. No absolute path, and no drive root, travels outward. */
-export type MoveSummary = Omit<MoveRecord, "from" | "to" | "root">;
+export type MoveSummary = Omit<
+  MoveRecord,
+  "from" | "to" | "root" | "sourceRoot" | "survivors"
+>;
 
 /** How many moves are remembered. Enough for a session's tidying, bounded. */
 export const MOVE_CAP = 200;
+
+/** Bound evidence per move so the capped register cannot grow without a drive. */
+export const SURVIVOR_CAP = 8;
 
 export class MoveRegister {
   private readonly records: MoveRecord[] = [];
 
   constructor(
-    private readonly newKey: () => string = () => `r${crypto.randomUUID().slice(0, 8)}`,
+    private readonly newKey: () => string = () =>
+      `r${crypto.randomUUID().slice(0, 8)}`,
     private readonly cap: number = MOVE_CAP,
   ) {}
 
@@ -54,7 +67,9 @@ export class MoveRegister {
       name: string;
       size: number;
       root: string;
+      sourceRoot: string;
       day: string;
+      survivors?: SurvivorEvidence[];
     },
     now: number = Date.now(),
   ): MoveRecord {
@@ -66,8 +81,12 @@ export class MoveRegister {
       name: move.name,
       size: move.size,
       root: move.root,
+      sourceRoot: move.sourceRoot,
       day: move.day,
       at: Math.round(now / 1000),
+      ...(move.survivors && move.survivors.length > 0
+        ? { survivors: move.survivors.slice(0, SURVIVOR_CAP) }
+        : {}),
     };
     // Newest first, so the row a person just caused is at the top.
     this.records.unshift(record);
@@ -79,7 +98,16 @@ export class MoveRegister {
   list(root?: string): MoveSummary[] {
     return this.records
       .filter((record) => root === undefined || record.root === root)
-      .map(({ from: _from, to: _to, root: _root, ...rest }) => rest);
+      .map(
+        ({
+          from: _from,
+          to: _to,
+          root: _root,
+          sourceRoot: _sourceRoot,
+          survivors: _survivors,
+          ...rest
+        }) => rest,
+      );
   }
 
   snapshot(): readonly MoveRecord[] {

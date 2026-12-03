@@ -25,7 +25,6 @@ import { formatBytes } from "#lib/util/paths.ts";
 import type { Output } from "#lib/output/output.ts";
 import type { ResolvedConfig } from "#lib/config/load.ts";
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
-import { defaultScanIo } from "#lib/dedupe/scan-io.ts";
 import { probeScanner, resolveScanner, scannerWalk } from "#lib/dedupe/scanner.ts";
 import { readTrash } from "#lib/dedupe/trash.ts";
 
@@ -351,7 +350,7 @@ export async function doctor(ctx: DoctorContext): Promise<number> {
 
   // --- the trash --------------------------------------------------------------
   if (driveReady) {
-    const trash = await readTrash(destRoot, defaultScanIo()).catch(() => null);
+    const trash = await readTrash(destRoot).catch(() => null);
     if (trash === null) {
       rows.push({ mark: "info", label: "trash", value: "could not be read" });
     } else if (trash.totalBytes > 0) {

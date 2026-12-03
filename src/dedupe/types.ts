@@ -84,6 +84,8 @@ export interface DupeReport {
    * between "nothing repeats" and "nothing I could read repeats".
    */
   unreadableFiles?: number;
+  /** True when the fuzzy name budget stopped early: near-misses may be missing. */
+  fuzzyBudgetExhausted?: boolean;
   /**
    * How the scan was performed, so a screen can say when it was slow.
    * `via: "glob"` means the Rust scanner was missing and the built-in walker
@@ -109,11 +111,19 @@ export interface ScanIoSummary {
   scannerError: string | null;
 }
 
+/** On-disk proof that a moved copy still had another file. `mtime` is advisory. */
+export interface SurvivorEvidence {
+  path: string;
+  size: number;
+  mtime: number | null;
+}
+
 /** Where a move went, so the answer can be printed and journalled. */
 export interface AppliedMove {
   from: string;
   to: string;
   bytes: number;
+  survivors?: SurvivorEvidence[];
 }
 
 export interface ApplyResult {

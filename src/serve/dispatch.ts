@@ -4,7 +4,7 @@
  * A handler returns its answer's `data` or throws; `describeError` turns a throw
  * into a sentence plus a fix.
  */
-import { realpath } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as v from "valibot";
 
@@ -30,13 +30,30 @@ import {
 import { scanDevice, summarise, type Candidate } from "#lib/scan/scan.ts";
 import { AdbTransport } from "#lib/xfer/adb.ts";
 import { applyPurge, planPurge, type PurgePlan } from "#lib/xfer/purge.ts";
-import { applySelection, driveRootFor, scanDuplicates } from "#lib/dedupe/index.ts";
+import {
+  applySelection,
+  driveRootFor,
+  scanDuplicates,
+  statRegularDrive,
+} from "#lib/dedupe/index.ts";
 import { DEFAULT_LEVEL, DEFAULT_MODE } from "#lib/dedupe/types.ts";
-import { defaultScanIo, resilientScanIo } from "#lib/dedupe/scan-io.ts";
-import { emptyTrash, readTrash } from "#lib/dedupe/trash.ts";
+import {
+  countTrashTree,
+  emptyTrash,
+  readTrash,
+  safeTrashTarget,
+  trashRootFor,
+  type TrashRefusal,
+} from "#lib/dedupe/trash.ts";
 import { ensureDirTracked, moveFile } from "#lib/util/durable.ts";
 import { diskSpaceAsync, statSafe, type DiskSpace } from "#lib/util/fs.ts";
-import { PROBE_TIMEOUT_MS, breakerFor, probe, statDrive } from "#lib/util/probe.ts";
+import {
+  PROBE_TIMEOUT_MS,
+  breakerFor,
+  probe,
+  resolvesInside,
+  statDrive,
+} from "#lib/util/probe.ts";
 import type { Output } from "#lib/output/output.ts";
 import { doctor as doctorCommand } from "#lib/serve/doctor.ts";
 import { db as dbCommand } from "#lib/serve/db.ts";
@@ -58,7 +75,7 @@ import type { Frames } from "#lib/serve/frames.ts";
 import { PendingRegister } from "#lib/serve/pending.ts";
 import { RunController, type PullRunArgs } from "#lib/serve/run.ts";
 import { DupeScanController, rootsKeyOf } from "#lib/serve/scan.ts";
-import { MoveRegister } from "#lib/serve/moves.ts";
+import { MoveRegister, type MoveRecord } from "#lib/serve/moves.ts";
 import { SendController } from "#lib/send/controller.ts";
 import { TransferLock } from "#lib/serve/transfer-lock.ts";
 import {
@@ -325,7 +342,10 @@ export async function withFreshDriveCopies(
   return {
     eligible,
     refused,
-    bytesReclaimed: eligible.reduce((sum, candidate) => sum + candidate.size, 0),
+    bytesReclaimed: eligible.reduce(
+      (sum, candidate) => sum + candidate.size,
+      0,
+    ),
   };
 }
 
@@ -430,6 +450,86 @@ function idOfLine(raw: string): string {
     /* not JSON — the caller gets the placeholder below */
   }
   return "?";
+}
+
+/**
+ * Re-read every file a target would delete, not just the ones with a move row.
+ * A survivor outside the drive that proved the move is no proof at all.
+ */
+async function unsafeTrashTarget(
+  destRoot: string,
+  targets: readonly string[],
+  records: readonly MoveRecord[],
+): Promise<TrashRefusal | null> {
+  const trash = trashRootFor(destRoot);
+  const currentBoundary = await driveRootFor(destRoot);
+  for (const target of targets) {
+    const safe = await safeTrashTarget(destRoot, target);
+    if (safe.kind === "refused") {
+      return { path: target, reason: safe.reason };
+    }
+    const info = await lstat(safe.path).catch((err: unknown) => {
+      if ((err as { code?: string }).code === "ENOENT") return null;
+      throw err;
+    });
+    if (info === null) continue;
+    const counted = await countTrashTree(safe.path);
+    if (counted.unreadable.length > 0) {
+      return { path: target, reason: counted.unreadable.join("; ") };
+    }
+    for (const entry of counted.entries) {
+      const record = records.find(
+        (candidate) =>
+          candidate.root === destRoot &&
+          candidate.to === entry.path &&
+          resolveInside(trash, candidate.to) !== null,
+      );
+      if (record === undefined) {
+        return {
+          path: target,
+          reason: `no verified move record for ${entry.relative}; nothing was deleted`,
+        };
+      }
+      const boundary = record.sourceRoot;
+      if (boundary === undefined || boundary === "") {
+        return {
+          path: target,
+          reason: `no recorded source boundary for ${record.name}; nothing was deleted`,
+        };
+      }
+      if (currentBoundary !== boundary) {
+        return {
+          path: target,
+          reason: `the source boundary changed from ${boundary} to ${currentBoundary}; nothing was deleted`,
+        };
+      }
+      let intact = false;
+      for (const survivor of record.survivors ?? []) {
+        if (resolveInside(trash, survivor.path) !== null) continue;
+        if (
+          resolveInside(boundary, survivor.path) === null ||
+          !(await resolvesInside(boundary, dirname(survivor.path), destRoot))
+        ) {
+          return {
+            path: target,
+            reason: `the survivor of ${record.name} is outside the recorded drive; nothing was deleted`,
+          };
+        }
+        const seen = await statRegularDrive(boundary, survivor.path);
+        if (seen.kind === "ok" && seen.size === survivor.size) {
+          intact = true;
+          break;
+        }
+      }
+      if (!intact) {
+        return {
+          path: target,
+          reason: `the surviving copy of ${record.name} is gone or changed; nothing was deleted`,
+        };
+      }
+    }
+  }
+  return null;
 }
 
 // --- the handlers -----------------------------------------------------------
@@ -753,17 +853,13 @@ const handlerTable = {
     const roots =
       args.roots && args.roots.length > 0 ? args.roots : rootsFor(resolved);
     // `tier` predates `mode`; a caller that still sends it gets the old path.
-    const mode = args.mode ?? (args.tier !== undefined ? "identical" : DEFAULT_MODE);
+    const mode =
+      args.mode ?? (args.tier !== undefined ? "identical" : DEFAULT_MODE);
     const level = args.similarity ?? DEFAULT_LEVEL;
 
     // The trash directory is computed ONCE, here, and stored — so the sheet the
     // UI shows and the directory the move lands in are the same string.
-    const trashDir = join(
-      destRoot,
-      STATE_DIR,
-      "trash",
-      localDayKey(),
-    );
+    const trashDir = join(destRoot, STATE_DIR, "trash", localDayKey());
 
     const cacheKey = rootsKeyOf(roots);
     // Captured BEFORE the walk: if the drive changes while it runs, the walk
@@ -791,6 +887,7 @@ const handlerTable = {
         mode,
         level,
         comparedNames: 0,
+        fuzzyBudgetExhausted: false,
         reclaimableBytes: 0,
         scannedFiles: 0,
         scannedBytes: 0,
@@ -821,7 +918,8 @@ const handlerTable = {
           suggest: true,
           onProgress: progress,
           ...(reused !== null ? { walk: reused } : {}),
-          onWalk: (outcome) => ctx.scans.rememberWalk(cacheKey, outcome, walkGeneration),
+          onWalk: (outcome) =>
+            ctx.scans.rememberWalk(cacheKey, outcome, walkGeneration),
           signal,
         });
 
@@ -875,6 +973,7 @@ const handlerTable = {
           tier2Count: report.tier2Count,
           tier3Count: report.tier3Count ?? 0,
           comparedNames: report.comparedNames ?? 0,
+          fuzzyBudgetExhausted: report.fuzzyBudgetExhausted ?? false,
           reclaimableBytes: report.reclaimableBytes,
           scannedFiles: report.scannedFiles,
           scannedBytes: report.scannedBytes,
@@ -949,8 +1048,30 @@ const handlerTable = {
       const path = entry.paths.get(key);
       if (path !== undefined) paths.push(path);
     }
+    // Price the sheet from the files as they are now, not from a report that
+    // may have gone stale while a person was reading it.
+    const freshSizes = new Map<string, number>();
+    for (const key of args.keys) {
+      const path = entry.paths.get(key);
+      if (path === undefined) continue;
+      const seen = await statRegularDrive(entry.destRoot, path);
+      if (seen.kind !== "ok") {
+        throw preconditionError(
+          `refused: ${path} is no longer a readable regular file`,
+          "run dupes.scan again and re-select; nothing was moved",
+        );
+      }
+      const reported = entry.sizes.get(key);
+      if (reported !== undefined && seen.size !== reported) {
+        throw preconditionError(
+          `refused: ${path} changed size since the report (${reported} to ${seen.size})`,
+          "run dupes.scan again and re-select; nothing was moved",
+        );
+      }
+      freshSizes.set(key, seen.size);
+    }
     const bytes = args.keys.reduce(
-      (total, key) => total + (entry.sizes.get(key) ?? 0),
+      (total, key) => total + (freshSizes.get(key) ?? 0),
       0,
     );
 
@@ -982,7 +1103,8 @@ const handlerTable = {
     ctx.scans.invalidate();
     // Remember where each file came from. This is what makes the move undoable
     // at all: the trash kept the bytes, but nothing recorded the origin.
-    const day = entry.trashDir === null ? "" : (entry.trashDir.split("/").pop() ?? "");
+    const day =
+      entry.trashDir === null ? "" : (entry.trashDir.split("/").pop() ?? "");
     if (result.moved.length > 0) {
       const sourceRoot = await driveRootFor(entry.destRoot);
       const rootPrefix = `${sourceRoot.replace(/\/+$/, "")}/`;
@@ -996,7 +1118,9 @@ const handlerTable = {
           name: moved.from.split("/").pop() ?? moved.from,
           size: moved.bytes,
           root: entry.destRoot,
+          sourceRoot,
           day,
+          ...(moved.survivors ? { survivors: moved.survivors } : {}),
         });
       }
     }
@@ -1005,7 +1129,9 @@ const handlerTable = {
       `moved ${result.moved.length} file(s) to trash; ${result.refused.length} refused`,
     );
     return {
-      moved: result.moved,
+      // Full records carry survivor paths for the move register; the wire gets
+      // only the three public fields.
+      moved: result.moved.map(({ from, to, bytes }) => ({ from, to, bytes })),
       refused: result.refused,
       bytesMoved: result.bytesMoved,
       trashDir: entry.trashDir,
@@ -1148,10 +1274,7 @@ const handlerTable = {
   "trash.status": async (_args: unknown, ctx: ServeContext) => {
     const resolved = await ctx.resolveConfig();
     const destRoot = requireDestRoot(resolved.config);
-    // The scanner is what makes this cheap, and a broken one must not turn a
-    // read-only inventory into a refusal: `resilientScanIo` falls back and says
-    // nothing, because a trash reading is not worth a failure band.
-    const status = await readTrash(destRoot, resilientScanIo(defaultScanIo()).io);
+    const status = await readTrash(destRoot);
 
     const entry = ctx.pending.insert({
       kind: "trash",
@@ -1162,6 +1285,9 @@ const handlerTable = {
       destRoot,
       trashDays: status.days,
       trashLoose: status.loose,
+      trashLooseEntries: status.looseEntries,
+      authorizedTrashDays: status.days.map((day) => day.path),
+      authorizedTrashLoose: status.loose,
     });
 
     ctx.frames.trash({
@@ -1173,6 +1299,7 @@ const handlerTable = {
       looseBytes: status.looseBytes,
       totalFiles: status.totalFiles,
       totalBytes: status.totalBytes,
+      ...(status.unreadable ? { unreadable: status.unreadable } : {}),
       // What this engine moved here, so the panel can offer to put it back.
       moves: ctx.moves.list(destRoot),
     });
@@ -1207,14 +1334,17 @@ const handlerTable = {
       );
     }
 
-    const known = entry.trashDays ?? [];
-    const loose = entry.trashLoose ?? [];
-    // Omitted `days` means the whole trash; an array (even empty) means exactly
-    // those days, so `{ days: [], loose: true }` addresses the loose files.
+    const inventoryDays = entry.trashDays ?? [];
+    const inventoryLoose = entry.trashLooseEntries ?? [];
+    const authorizedDays =
+      entry.authorizedTrashDays ?? inventoryDays.map((day) => day.path);
+    const authorizedLoose =
+      entry.authorizedTrashLoose ?? inventoryLoose.map((file) => file.path);
+    // Omitted `days` means the whole authorized trash; an array (even empty)
+    // means exactly those days, so `{ days: [], loose: true }` is loose only.
     const wholeTrash = args.days === undefined;
-    const wantedDays = args.days ?? [];
-    const wanted = wholeTrash ? known.map((day) => day.path) : wantedDays;
-    const unknown = wanted.filter((path) => !known.some((day) => day.path === path));
+    const wanted = wholeTrash ? authorizedDays : (args.days ?? []);
+    const unknown = wanted.filter((path) => !authorizedDays.includes(path));
     if (unknown.length > 0) {
       throw preconditionError(
         `refused: ${unknown.length} folder(s) are not part of this reading`,
@@ -1231,27 +1361,49 @@ const handlerTable = {
         "pick a day folder, or leave the choice out to empty the whole trash",
       );
     }
-    const storedDays = known.filter((day) => wanted.includes(day.path));
-    const storedCount = storedDays.reduce((total, day) => total + day.files, 0) + (takeLoose ? loose.length : 0);
-    const storedBytes =
-      storedDays.reduce((total, day) => total + day.bytes, 0) +
-      (takeLoose ? Math.max(0, entry.bytes - known.reduce((total, day) => total + day.bytes, 0)) : 0);
+    const countOf = (
+      days: readonly { files: number }[],
+      loose: readonly unknown[],
+    ) => days.reduce((total, day) => total + day.files, 0) + loose.length;
+    const bytesOf = (
+      days: readonly { bytes: number }[],
+      loose: readonly { size: number }[],
+    ) =>
+      days.reduce((total, day) => total + day.bytes, 0) +
+      loose.reduce((total, file) => total + file.size, 0);
+    const storedDays = inventoryDays.filter((day) => wanted.includes(day.path));
+    const storedLoose = inventoryLoose.filter((file) =>
+      authorizedLoose.includes(file.path),
+    );
+    const countedLoose = takeLoose ? storedLoose : [];
+    const storedCount = countOf(storedDays, countedLoose);
+    const storedBytes = bytesOf(storedDays, countedLoose);
 
     // Act on a FRESH reading: a folder deleted by name also takes anything moved
     // into it after the sheet was shown, so a changed reading re-asks.
-    const io = resilientScanIo(defaultScanIo()).io;
-    const fresh = await readTrash(entry.destRoot, io);
+    const fresh = await readTrash(entry.destRoot);
     const freshDays = fresh.days.filter((day) => wanted.includes(day.path));
-    const freshCount = freshDays.reduce((total, day) => total + day.files, 0) + (takeLoose ? fresh.looseFiles : 0);
-    const freshBytes = freshDays.reduce((total, day) => total + day.bytes, 0) + (takeLoose ? fresh.looseBytes : 0);
-    const targets = [...freshDays.map((day) => day.path), ...(takeLoose ? fresh.loose : [])];
+    const freshLoose = fresh.looseEntries.filter((file) =>
+      authorizedLoose.includes(file.path),
+    );
+    const shownLoose = takeLoose ? freshLoose : [];
+    const freshCount = countOf(freshDays, shownLoose);
+    const freshBytes = bytesOf(freshDays, shownLoose);
+    const targets = [
+      ...freshDays.map((day) => day.path),
+      ...(takeLoose ? freshLoose.map((file) => file.path) : []),
+    ];
 
     const stale = freshCount !== storedCount || freshBytes !== storedBytes;
     if (args.confirm !== entry.id || stale) {
-      // Keep the record truthful for the confirm that follows.
-      entry.trashDays = fresh.days;
-      entry.trashLoose = fresh.loose;
-      entry.bytes = fresh.totalBytes;
+      // Refresh the display so the next typed confirm prices THIS inventory;
+      // the authorized paths stay the ones status first issued.
+      if (stale) {
+        entry.trashDays = fresh.days;
+        entry.trashLoose = fresh.loose;
+        entry.trashLooseEntries = fresh.looseEntries;
+        entry.bytes = fresh.totalBytes;
+      }
       ctx.frames.needsConfirm({
         actionId: entry.id,
         action: "trash.empty",
@@ -1271,6 +1423,21 @@ const handlerTable = {
       };
     }
 
+    if (fresh.unreadable !== undefined) {
+      const reason = `the trash could not be read: ${fresh.unreadable}; nothing was deleted`;
+      ctx.frames.notice("warn", `refused to empty the trash: ${reason}`);
+      return {
+        removedDays: 0,
+        removedFiles: 0,
+        bytesFreed: 0,
+        refused: [{ path: entry.trashDir ?? fresh.root, reason }],
+        freeBytesBefore: null,
+        freeBytesAfter: null,
+        path: "typescript",
+        reason,
+      };
+    }
+
     // Refuse before deleting anything: a drive that cannot report its space is
     // not one to delete from.
     const before = await readFreeSpace(ctx, entry.destRoot);
@@ -1280,7 +1447,28 @@ const handlerTable = {
         "check the archive drive, then run trash.status again",
       );
     }
-    const result = await emptyTrash(entry.destRoot, targets, io);
+    const unsafe = await unsafeTrashTarget(
+      entry.destRoot,
+      targets,
+      ctx.moves.snapshot(),
+    );
+    if (unsafe !== null) {
+      ctx.frames.notice(
+        "warn",
+        `refused to empty ${unsafe.path}: ${unsafe.reason}`,
+      );
+      return {
+        removedDays: 0,
+        removedFiles: 0,
+        bytesFreed: 0,
+        refused: [unsafe],
+        freeBytesBefore: before.space?.free ?? null,
+        freeBytesAfter: before.space?.free ?? null,
+        path: "typescript",
+        reason: unsafe.reason,
+      };
+    }
+    const result = await emptyTrash(entry.destRoot, targets);
     // Forget only the records whose file is REALLY gone. A refused delete
     // leaves the bytes in the trash, so its undo must survive.
     // Forget splices the register; a live iteration would skip every other record.
@@ -1319,7 +1507,10 @@ const handlerTable = {
    * verifies both ends on disk, and refuses rather than overwrite a file that has
    * since reappeared — so no typed-word sheet is needed.
    */
-  "trash.restore": async (args: ArgsFor<"trash.restore">, ctx: ServeContext) => {
+  "trash.restore": async (
+    args: ArgsFor<"trash.restore">,
+    ctx: ServeContext,
+  ) => {
     const resolved = await ctx.resolveConfig();
     const destRoot = requireDestRoot(resolved.config);
     const sourceRoot = await driveRootFor(destRoot);
@@ -1369,7 +1560,8 @@ const handlerTable = {
       if (inTrash.isDir || inTrash.size !== record.size) {
         refused.push({
           relative: record.relative,
-          reason: "the trash file is not the one that was moved; nothing was restored",
+          reason:
+            "the trash file is not the one that was moved; nothing was restored",
         });
         continue;
       }
@@ -1380,13 +1572,11 @@ const handlerTable = {
         refused.push({ relative: record.relative, reason: dirOutcome.reason });
         continue;
       }
-      const realParent = await probe(destRoot, `realpath ${dirname(target)}`, () =>
-        realpath(dirname(target)),
-      );
-      if (realParent.kind !== "ok" || resolveInside(sourceRoot, realParent.value) === null) {
+      if (!(await resolvesInside(sourceRoot, dirname(target), destRoot))) {
         refused.push({
           relative: record.relative,
-          reason: "the original folder resolves outside the drive; nothing was restored",
+          reason:
+            "the original folder resolves outside the drive; nothing was restored",
         });
         continue;
       }
@@ -1394,7 +1584,8 @@ const handlerTable = {
       if (taken !== null) {
         refused.push({
           relative: record.relative,
-          reason: "a file already exists at the original path; nothing was overwritten",
+          reason:
+            "a file already exists at the original path; nothing was overwritten",
         });
         continue;
       }
