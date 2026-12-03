@@ -305,9 +305,10 @@ afternoon.
   merge two different episodes, so it stays in the backlog instead of the code.
 - **Local drive only.** A network destination needs a different durability
   story.
-- **Linux today; Windows builds in CI.** macOS is not packaged. Windows uses
-  stored-drive queries instead of `lsblk`/`findmnt`, and an unprovable
-  read-only state is reported as unknown rather than writable.
+- **Linux today; Windows bundles build in CI but transfers are not enabled.**
+  macOS is not packaged. Windows cannot fsync a directory handle (EPERM), so the
+  engine refuses a copy rather than claim it is durable. Drive discovery works
+  and writability is proved by a bounded write probe.
 
 ## Build and develop
 

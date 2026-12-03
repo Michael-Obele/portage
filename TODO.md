@@ -72,7 +72,7 @@ describe a surface that no longer exists, and their tests were deleted with it.
 
 **Still open**
 
-- `[!]` Windows installer builds in CI; no Windows hardware, so pull/verify, drive discovery and reclaim are unproven there.
+- `[!]` Windows NSIS installer builds and smoke-checks, but directory fsync fails with EPERM there; pull/verify/reclaim are blocked until that gate is solved.
 - `[!]` Windows CI runs compile gates and real-sidecar smoke checks, not the engine fixture suite — those tests assert POSIX paths and `df` output. Linux runs the full suite.
 - `[~]` Real-drive whole-drive **scan** is proven (35,057 files in 6.6 s). Still open: whole-drive → move → empty → `df` delta, because of the `dest_root` limit below.
 - `[x]` Real Tauri window driven: `driver_session` + `webview_*` worked once the debug shell was rebuilt with `TAURI_CONFIG` disabling the CSP (an async launch of the built binary needed that; `--config` alone did not).

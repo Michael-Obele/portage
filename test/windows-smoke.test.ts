@@ -30,11 +30,19 @@ describe("Windows install smoke", () => {
     }
   });
 
-  windowsOnly("a directory can be fsynced", async () => {
+  // A Windows directory fsync fails with EPERM. The transfer must refuse rather
+  // than claim a copy is durable, so that refusal is the gate being tested here.
+  windowsOnly("directory fsync is refused, never silently skipped", async () => {
     const dir = await mkdtemp(join(tmpdir(), "portage-fsync-"));
     const handle = await open(dir, "r");
     try {
-      await handle.sync();
+      let failure: unknown;
+      try {
+        await handle.sync();
+      } catch (err) {
+        failure = err;
+      }
+      expect(failure).toBeInstanceOf(Error);
     } finally {
       await handle.close();
     }
