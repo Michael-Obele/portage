@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.26](https://github.com/Michael-Obele/portage/compare/v0.1.25...v0.1.26) (2026-12-03)
+
+
+### Features
+
+* **dedupe:** harden duplicate moves and trash empty ([b877372](https://github.com/Michael-Obele/portage/commit/b877372c3498c978eee7cf9ccba5669d97f6c5d7))
+* **desktop:** make duplicate groups searchable and sortable ([13f43ef](https://github.com/Michael-Obele/portage/commit/13f43ef61356b42ee5e742d085f7d27ebbcc2dd5))
+
+
+### Bug Fixes
+
+* **desktop:** refresh docs, wrap controls, forget moves ([4dd0a25](https://github.com/Michael-Obele/portage/commit/4dd0a2577f1deac6833961e71844244c9e551a9d))
+
+
+### Documentation
+
+* describe duplicate cleanup limits and checks ([26fac3d](https://github.com/Michael-Obele/portage/commit/26fac3d1e0b56f9bac9a5b09322bd96960f44c3a))
+
 ## [0.1.25](https://github.com/Michael-Obele/portage/compare/v0.1.24...v0.1.25) (2026-12-03)
 
 
