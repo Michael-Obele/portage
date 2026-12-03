@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.25](https://github.com/Michael-Obele/portage/compare/v0.1.24...v0.1.25) (2026-12-03)
+
+
+### Features
+
+* **desktop:** add settings, copy-first plan and a heavy UI sweep ([5ec1a86](https://github.com/Michael-Obele/portage/commit/5ec1a8666fde737003cc2540f21485de4346f8cf))
+
+
+### Bug Fixes
+
+* **dedupe:** move whole-drive duplicates on the destination mount ([7055063](https://github.com/Michael-Obele/portage/commit/7055063ff3819103c7bfd20f9017d3cb01522ed0))
+* **desktop:** anchor the shell to the viewport ([cef6060](https://github.com/Michael-Obele/portage/commit/cef6060597854c77c1a18b313c5446ebbd373a5f))
+
 ## [0.1.24](https://github.com/Michael-Obele/portage/compare/v0.1.23...v0.1.24) (2026-12-02)
 
 
