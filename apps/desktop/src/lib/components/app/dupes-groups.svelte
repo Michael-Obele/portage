@@ -15,6 +15,7 @@
 	let {
 		groups,
 		selection,
+		disabled = false,
 		ontoggle,
 		onselectgroup,
 		oncleargroup,
@@ -22,6 +23,8 @@
 	}: {
 		groups: WireDupeGroup[];
 		selection: ReadonlySet<string>;
+		/** A stale report may be read, but never ticked. */
+		disabled?: boolean;
 		ontoggle: (key: string) => void;
 		onselectgroup: (keys: string[]) => void;
 		oncleargroup: (keys: string[]) => void;
@@ -63,7 +66,7 @@
 	{#each groups as group (group.id)}
 		{@const state = groupSelectionState(group, selection)}
 		<section class="flex flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+			<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 				<h2 class="min-w-0 truncate text-lead font-medium text-foreground">
 					{group.label ?? `${tierName(group.tier)}, group ${group.id}`}
 				</h2>
@@ -73,12 +76,12 @@
 				<span class="text-label text-muted-foreground" data-numeric>
 					{plural(group.members.length, 'file')} · {formatBytes(group.reclaimableBytes)} reclaimable
 				</span>
-				<div class="ms-auto flex items-center gap-1">
+				<div class="ms-auto flex flex-wrap items-center gap-1">
 					<Button
 						class={CONTROL}
 						variant="outline"
 						size="xs"
-						disabled={state === 'all'}
+						disabled={disabled || state === 'all'}
 						onclick={() => onselectgroup(groupKeys(group))}
 					>
 						Select all
@@ -87,7 +90,7 @@
 						class={CONTROL}
 						variant="outline"
 						size="xs"
-						disabled={state === 'none'}
+						disabled={disabled || state === 'none'}
 						onclick={() => oncleargroup(groupKeys(group))}
 					>
 						Clear
@@ -104,12 +107,16 @@
 					<li class="flex items-center gap-3 px-3 py-2">
 						<Checkbox
 							checked={selection.has(member.key)}
+							{disabled}
 							onCheckedChange={() => ontoggle(member.key)}
 							aria-label={`Select ${member.relative} for the trash`}
 						/>
 						<div class="flex min-w-0 flex-1 flex-col">
 							{#if parts.folder !== ''}
-								<span class="font-mono text-caption break-all text-muted-foreground" title={member.path}>
+								<span
+									class="font-mono text-caption break-all text-muted-foreground"
+									title={member.path}
+								>
 									{parts.folder}/
 								</span>
 							{/if}
@@ -155,8 +162,8 @@
 			</ul>
 			{#if group.members.length > MEMBER_LIMIT}
 				<p class="text-caption text-muted-foreground" data-numeric>
-					Showing the first {MEMBER_LIMIT} of {plural(group.members.length, 'copy', 'copies')}. Select
-					all still covers every one.
+					Showing the first {MEMBER_LIMIT} of {plural(group.members.length, 'copy', 'copies')}.
+					Select all still covers every one.
 				</p>
 			{/if}
 		</section>

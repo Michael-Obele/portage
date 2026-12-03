@@ -576,6 +576,8 @@ export interface DupesFrame extends Head<'dupes'> {
 	unparsed: string[];
 	/** Files the hasher could not read, so they were never compared. */
 	unreadableFiles: number;
+	/** True when the fuzzy compare ran out of budget: near-misses may be missing. */
+	fuzzyBudgetExhausted?: boolean;
     /** Which walker ran, so a slow scan can explain itself instead of looking broken. */
     io: WireScanIoSummary;
 }
@@ -605,6 +607,8 @@ export interface TrashFrame extends Head<'trash'> {
     trashId: string;
     root: string;
     exists: boolean;
+	/** Why the trash could not be read; never render this as zero trash. */
+	unreadable?: string;
     days: Array<{ date: string; path: string; files: number; bytes: number }>;
     looseFiles: number;
     looseBytes: number;

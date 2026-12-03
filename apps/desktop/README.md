@@ -29,7 +29,7 @@ Seven screens sit in the left rail. Two more routes exist but are not in it.
 | Home | Set the destination, pick phone folders, see what to do next. |
 | Plan | Show what a pull would copy, what you already have and what gets skipped. |
 | Transfer | Run the pull and show per-file progress, rates and proof counts. |
-| Duplicates | Scan the drive, review groups, move copies to trash and put them back. |
+| Duplicates | Scan for byte-identical, same-episode and name groups; search, filter, sort and page through them, move copies to trash and put them back. |
 | Purge | Delete phone files that a verified drive copy already covers. |
 | Doctor | Run checks on the drive and the setup. |
 | Settings | Edit config, see where each value came from, restart the engine. |
@@ -37,6 +37,16 @@ Seven screens sit in the left rail. Two more routes exist but are not in it.
 `/summary` is reached from Transfer. It holds the last run in memory only, so a
 reload or an engine restart leaves it empty. `/dev/kit` is the component kitchen
 sink.
+
+On `/duplicates`, search matches a group's name, reason or member paths. The
+tier filter and the size, name and tier sorts run before paging, so the screen
+shows 50 groups at a time from the filtered view. "Select non-keepers in
+filtered groups" and "Clear filtered" act on that view, and the footer says when
+the selection includes files in hidden groups. Name matches are leads, never
+pre-ticked. A spent fuzzy budget leaves a standing caution, and the stat strip
+says "Files compared" and "Bytes compared" for what the engine counted. After a
+move, `identical` marks the report stale until you scan again; name modes scan
+again for you.
 
 The shell has a few keyboard shortcuts. Press `?` for the map. Press `g` then a
 screen letter (`h`, `p`, `t`, `d`, `u`, `o`, `s`) to jump. `Ctrl` or `Cmd` with `+`,
@@ -126,6 +136,8 @@ phone or drive is needed.
 | `run-failed` | A run with one failure. |
 | `plan` | A plan with skipped rows. |
 | `dupes` | Duplicate groups, one truncated file. |
+| `dupes-name` | Name-only matches, a budget caution and more than one page. |
+| `trash-unreadable` | A trash that could not be read, with its reason. |
 | `purge` | A purge plan with an unproven row. |
 | `doctor` | Doctor with one failing check. |
 | `heavy` | Large fixture for layout sweeps. |
@@ -217,11 +229,18 @@ of rows.
 
 ### Safety
 
-Destructive moves use a typed confirmation. The engine re-checks survivors on
-disk before a duplicate move, never against a report snapshot, so a second move
-cannot take the last copy. Undo puts files back from the engine's own move list,
-capped at 200 and held in memory for one engine run. After a restart, the trash
-still holds the bytes for a manual move back.
+Destructive moves use a typed confirmation. Grouping uses engine-issued ids and
+the selection holds engine-issued keys, not paths. The engine re-stats each
+source immediately before a move, refuses a file whose size changed since the
+report, and carries survivor proof with the in-memory move record. Undo puts
+files back from that move list, capped at 200 and held in memory for one engine
+run. `trash.empty` deletes
+nothing unless every trashed entry has an in-memory move record with a live
+surviving copy on disk, and it refuses the whole request rather than deleting
+part of it. After a restart, or past the 200-move cap, older trash is refused;
+empty it by hand from `<destRoot>/.portage/trash/<date>/`. Trash byte totals
+include hidden files and exclude symlink targets. An unreadable trash shows its
+reason and no total.
 
 ## Checks and tests
 
@@ -238,8 +257,9 @@ bun run ui:sweep  # headless Chrome journey after build
 ```
 
 `ui:sweep` serves the built SPA, drives it over CDP and writes screenshots to
-`/tmp/portage-ui`. It runs nine journey steps, then a layout pass over eight
-routes at two window sizes with `?mock=heavy`. The pass checks that the shell
+`/tmp/portage-ui`. Its Duplicates steps exercise search, filters, paging, stale
+reports and unreadable trash; a layout pass then covers eight routes at two
+window sizes with `?mock=heavy`. The pass checks that the shell
 fills the viewport, all seven rail links stay visible, the rail does not scroll,
 there is no horizontal overflow, sticky footers do not cover the last row and
 only one element scrolls vertically. A page error fails the sweep.
@@ -254,8 +274,10 @@ cargo test
 cd ../../../crates/portage-scan && cargo test
 ```
 
-The root suites cover the engine and the wire contract. See the root `README.md`
-and `AGENTS.md` for the full definition of done.
+The root suites cover the engine and the wire contract. A real Tauri window is
+driven separately with a debug shell and the MCP driver (`driver_session` plus
+`webview_*`). See the root `README.md`, `AGENTS.md` and "Inspect the running app
+from an AI assistant" below for the full definition of done.
 
 ## Build the installers
 

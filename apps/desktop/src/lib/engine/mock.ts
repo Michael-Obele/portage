@@ -22,7 +22,8 @@ import {
 	type StateFrame,
 	type TrashFrame,
 	type Verdict,
-	type Volume
+	type Volume,
+	type WireDupeMember
 } from '#lib/engine/protocol.ts';
 import type { BrowseEntry } from '#lib/engine/protocol.ts';
 import {
@@ -41,7 +42,9 @@ export type MockScenario =
 	| 'dupes'
 	| 'purge'
 	| 'doctor'
-	| 'heavy';
+	| 'heavy'
+	| 'dupes-name'
+	| 'trash-unreadable';
 
 export const MOCK_PARAM = 'mock';
 
@@ -53,7 +56,9 @@ export const MOCK_SCENARIOS: readonly MockScenario[] = [
 	'dupes',
 	'purge',
 	'doctor',
-	'heavy'
+	'heavy',
+	'dupes-name',
+	'trash-unreadable'
 ];
 
 /** The scenario named in a query string, or null when there is not one. */
@@ -83,6 +88,10 @@ export function describeScenario(scenario: MockScenario): string {
 			return 'doctor with one failing check';
 		case 'heavy':
 			return 'heavy fixture for layout sweeps';
+		case 'dupes-name':
+			return 'name-only matches, a budget warning and more than one page';
+		case 'trash-unreadable':
+			return 'trash that could not be read';
 	}
 }
 
@@ -222,7 +231,7 @@ const BROWSER_FOLDERS: BrowseEntry[] = [
 		kind: 'dir',
 		size: null,
 		depth: 1
-	},
+	}
 ];
 
 const DEST_ROOT = `${DRIVE}/Videos/Anime`;
@@ -656,6 +665,7 @@ export function mockDupes(): DupesFrame {
 		mode: 'identical',
 		level: 'high',
 		comparedNames: 0,
+		fuzzyBudgetExhausted: false,
 		phase: 'done',
 		message: null,
 		durationMs: 4_265,
@@ -698,9 +708,10 @@ export function mockDupes(): DupesFrame {
  * What the drive's trash is holding: a real-shaped fixture with two day folders
  * and one loose file, so the screen that frees space is exercised.
  */
-export function mockTrash(): TrashFrame {
+export function mockTrash(unreadable?: string): TrashFrame {
 	const root = `${DEST_ROOT}/.portage/trash`;
 	return {
+		...(unreadable === undefined ? {} : { unreadable }),
 		v: PROTOCOL_VERSION,
 		type: 'trash',
 		trashId: 'trash-2026-11-08-01',
@@ -801,7 +812,7 @@ export function mockHeavyDupes(): DupesFrame {
 				...m,
 				key: `d${id}-${j}`,
 				path: `${DEST_ROOT}/Heavy/${id}/${j}.mkv`,
-				relative: `Heavy/${id}/${j}.mkv`,
+				relative: `Heavy/${id}/${j}.mkv`
 			};
 		});
 		return {
@@ -809,13 +820,10 @@ export function mockHeavyDupes(): DupesFrame {
 			id,
 			label: `Heavy group ${id}`,
 			members,
-			reclaimableBytes: members.filter((m) => !m.keep).reduce((sum, m) => sum + m.size, 0),
+			reclaimableBytes: members.filter((m) => !m.keep).reduce((sum, m) => sum + m.size, 0)
 		};
 	});
-	const bytes = groups.reduce(
-		(sum, g) => sum + g.members.reduce((n, m) => n + m.size, 0),
-		0,
-	);
+	const bytes = groups.reduce((sum, g) => sum + g.members.reduce((n, m) => n + m.size, 0), 0);
 	return {
 		...base,
 		groups,
@@ -824,8 +832,77 @@ export function mockHeavyDupes(): DupesFrame {
 		tier3Count: 0,
 		reclaimableBytes: groups.reduce((sum, g) => sum + g.reclaimableBytes, 0),
 		scannedFiles: groups.length * 4,
-		scannedBytes: bytes,
+		scannedBytes: bytes
 	};
+}
+
+/** The paging fixture's group count; the journey asserts the same number. */
+export const MOCK_GROUP_COUNT = 64;
+
+/** Tier 3 only, more than one page: filtering and paging must work on leads. */
+export function mockNameDupes(): DupesFrame {
+	const base = mockDupes();
+	const count = MOCK_GROUP_COUNT;
+	const bytes = 240_000_000;
+	const groups = Array.from({ length: count }, (_, index) => {
+		const id = index + 1;
+		const label = `Similar name ${String(id).padStart(2, '0')}`;
+		const folder = `Names/${id}`;
+		return {
+			id,
+			tier: 3 as const,
+			label,
+			reason: 'similar name, no bytes compared — open the files before deleting',
+			reclaimableBytes: bytes,
+			members: [
+				{
+					key: `n${id}-0`,
+					path: `${DEST_ROOT}/${folder}/keeper.mkv`,
+					relative: `${folder}/keeper.mkv`,
+					size: bytes,
+					hash: null,
+					keep: true,
+					score: null,
+					scoreReason: null,
+					suspicious: null
+				},
+				{
+					key: `n${id}-1`,
+					path: `${DEST_ROOT}/${folder}/other.mkv`,
+					relative: `${folder}/other.mkv`,
+					size: bytes,
+					hash: null,
+					keep: false,
+					score: null,
+					scoreReason: null,
+					suspicious: null
+				}
+			]
+		};
+	});
+	return {
+		...base,
+		groups,
+		tier1Count: 0,
+		tier2Count: 0,
+		tier3Count: count,
+		mode: 'name',
+		level: 'high',
+		comparedNames: count * 2,
+		fuzzyBudgetExhausted: true,
+		reclaimableBytes: count * bytes,
+		scannedFiles: count * 2,
+		scannedBytes: count * 2 * bytes,
+		truncated: [],
+		unparsed: []
+	};
+}
+
+/** The dupes fixture behind the scenario; every command sees the same report. */
+function dupesFor(scenario: MockScenario): DupesFrame {
+	if (scenario === 'heavy') return mockHeavyDupes();
+	if (scenario === 'dupes-name') return mockNameDupes();
+	return mockDupes();
 }
 
 export function mockHeavyPurgePlan(): PurgePlanFrame {
@@ -835,16 +912,16 @@ export function mockHeavyPurgePlan(): PurgePlanFrame {
 		...template,
 		key: `hp${i}`,
 		srcPath: `${PHONE_ROOT}/Heavy/${i}.mkv`,
-		destPath: `${DEST_ROOT}/Heavy/${i}.mkv`,
+		destPath: `${DEST_ROOT}/Heavy/${i}.mkv`
 	}));
 	return {
 		...base,
 		eligible,
 		refused: Array.from({ length: 20 }, (_, i) => ({
 			srcPath: `${PHONE_ROOT}/Heavy/refused-${i}.mkv`,
-			reason: 'the drive copy is missing',
+			reason: 'the drive copy is missing'
 		})),
-		bytesReclaimed: eligible.reduce((sum, f) => sum + f.size, 0),
+		bytesReclaimed: eligible.reduce((sum, f) => sum + f.size, 0)
 	};
 }
 
@@ -857,17 +934,17 @@ export function mockHeavyPlan(): PlanResult {
 		candidate: {
 			...template.candidate,
 			srcPath: `${PHONE_ROOT}/Heavy/${i}.mkv`,
-			relative: `Heavy/${i}.mkv`,
+			relative: `Heavy/${i}.mkv`
 		},
 		destPath: `${DEST_ROOT}/Heavy/${i}.mkv`,
-		destNorm: `heavy/${i}.mkv`,
+		destNorm: `heavy/${i}.mkv`
 	}));
 	return {
 		...base,
 		toTransfer,
 		files: [...toTransfer, ...base.skipped],
 		bytesTotal: toTransfer.reduce((sum, f) => sum + f.bytes, 0),
-		fileCount: toTransfer.length + base.skipped.length,
+		fileCount: toTransfer.length + base.skipped.length
 	};
 }
 
@@ -930,16 +1007,16 @@ class MockEngine implements EnginePort {
 	private paused = false;
 	/** What `config.set` has written, persisted the way the engine's file is. */
 	private configOverride: Partial<PortageConfig> = {};
-    /**
-     * What the fixture's trash has already lost: per day, because the real engine
-     * deletes per day, and a single flag would let one day's empty wipe the lot.
-     */
-    private emptiedDays = new Set<string>();
-    private looseEmptied = false;
-    /** Move keys this fixture has put back, so they leave the Undo list. */
-    private restoredMoves = new Set<string>();
-    /** Move keys whose files were emptied, so they cannot be undone either. */
-    private clearedMoves = new Set<string>();
+	/**
+	 * What the fixture's trash has already lost: per day, because the real engine
+	 * deletes per day, and a single flag would let one day's empty wipe the lot.
+	 */
+	private emptiedDays = new Set<string>();
+	private looseEmptied = false;
+	/** Move keys this fixture has put back, so they leave the Undo list. */
+	private restoredMoves = new Set<string>();
+	/** Move keys whose files were emptied, so they cannot be undone either. */
+	private clearedMoves = new Set<string>();
 
 	constructor(private readonly scenario: MockScenario) {}
 
@@ -1058,7 +1135,7 @@ class MockEngine implements EnginePort {
 				};
 			}
 			case 'dupes.scan': {
-				const dupes = this.scenario === 'heavy' ? mockHeavyDupes() : mockDupes();
+				const dupes = dupesFor(this.scenario);
 				this.emit(dupes);
 				// The engine answers at once and reports in a frame; the fixture
 				// says the same so the screen's wait is exercised here too.
@@ -1178,31 +1255,41 @@ class MockEngine implements EnginePort {
 				return { effect: 'finishing the file in flight, then stopping' };
 			}
 			case 'dupes.apply': {
-				// A fixture holds no files, so the only honest answer is the confirm
-				// sheet the engine sends when `confirm` does not match the scan id.
 				const scanId = String(args?.scanId ?? '');
-				const keys = Array.isArray(args?.keys) ? args.keys : [];
+				const keys = Array.isArray(args?.keys) ? (args.keys as string[]) : [];
 				const trashDir = `${DEST_ROOT}/.portage/trash/2026-11-08`;
+				const byKey = new Map(
+					dupesFor(this.scenario)
+						.groups.flatMap((group) => group.members)
+						.map((member) => [member.key, member])
+				);
+				const picked = keys
+					.map((key) => byKey.get(key))
+					.filter((member): member is WireDupeMember => member !== undefined);
+				const paths = picked.map((member) => member.relative);
+				const bytes = picked.reduce((sum, member) => sum + member.size, 0);
 				if (args?.confirm !== scanId) {
 					this.emit(
 						frame('needsConfirm', {
 							actionId: scanId,
 							action: 'dupes.apply',
-							paths: [],
-							count: keys.length,
-							bytes: 0,
+							paths,
+							count: paths.length,
+							bytes,
 							trashDir
 						})
 					);
 					return {
 						needsConfirm: true,
 						actionId: scanId,
-						count: keys.length,
-						bytes: 0,
+						count: paths.length,
+						bytes,
 						trashDir
 					};
 				}
-				return { moved: 0, refused: 0, bytesMoved: 0, trashDir };
+				// No file really moves, but the answer models one so the post-move
+				// UI can be exercised against the fixture's own bytes and paths.
+				return { moved: paths.length, refused: 0, bytesMoved: bytes, trashDir };
 			}
 			case 'purge.apply': {
 				const planId = String(args?.planId ?? '');
@@ -1223,6 +1310,28 @@ class MockEngine implements EnginePort {
 				return { deleted: 0, failed: 0 };
 			}
 			case 'trash.status': {
+				if (this.scenario === 'trash-unreadable') {
+					const trash = mockTrash('permission denied while reading the trash folder');
+					this.emit(
+						frame('trash', {
+							...trash,
+							days: [],
+							moves: [],
+							looseFiles: 0,
+							looseBytes: 0,
+							totalFiles: 0,
+							totalBytes: 0
+						})
+					);
+					return {
+						trashId: trash.trashId,
+						root: trash.root,
+						dayCount: 0,
+						totalFiles: 0,
+						totalBytes: 0,
+						freeBytes: 439_867_125_760
+					};
+				}
 				// The real engine answers from the disk, so an emptied trash reports
 				// nothing and the panel disappears. The fixture must do the same or a
 				// broken screen would look correct.
@@ -1279,8 +1388,10 @@ class MockEngine implements EnginePort {
 					? trash.days
 					: trash.days.filter((day) => wanted.includes(day.path));
 				const takeLoose = wholeTrash || args?.loose === true;
-				const count = chosen.reduce((total, day) => total + day.files, 0) + (takeLoose ? trash.looseFiles : 0);
-				const bytes = chosen.reduce((total, day) => total + day.bytes, 0) + (takeLoose ? trash.looseBytes : 0);
+				const count =
+					chosen.reduce((total, day) => total + day.files, 0) + (takeLoose ? trash.looseFiles : 0);
+				const bytes =
+					chosen.reduce((total, day) => total + day.bytes, 0) + (takeLoose ? trash.looseBytes : 0);
 				if (args?.confirm !== trashId) {
 					this.emit(
 						frame('needsConfirm', {
@@ -1360,6 +1471,9 @@ class MockEngine implements EnginePort {
 				return;
 			case 'dupes':
 				this.emit(frame('dupes', mockDupes()));
+				return;
+			case 'dupes-name':
+				this.emit(frame('dupes', mockNameDupes()));
 				return;
 			case 'purge':
 				this.emit(frame('purgePlan', mockPurgePlan()));

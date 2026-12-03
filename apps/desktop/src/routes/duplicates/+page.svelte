@@ -6,32 +6,55 @@
 	 * selection nobody reviewed. Nothing auto-scans: a scan can take minutes.
 	 */
 
+	import { Search } from '@lucide/svelte';
+
 	import ConfirmSheet from '#lib/components/app/confirm-sheet.svelte';
 	import DupesGroups from '#lib/components/app/dupes-groups.svelte';
 	import {
 		applySummary,
 		clearKeys,
 		confirmFacts,
+		confirmIdFor,
+		confirmMismatchBand,
+		emptyFailureBand,
+		filterGroups,
+		fuzzyBudgetCopy,
+		groupKeys,
 		groupTotals,
 		groupUnparsed,
+		makePageKey,
 		moveNotice,
 		scanSentence,
 		selectKeys,
+		selectNonKeepers,
 		selectionFor,
-		toggle
+		shownFor,
+		STALE_REPORT_COPY,
+		sortGroups,
+		staleReportCopy,
+		toggle,
+		trashUnreadableCopy
 	} from '#lib/components/app/dupes-view.ts';
 	import { EmptyState, ErrorBand, PageHeader, SkeletonRows } from '#lib/components/app/index.ts';
 	import StatStrip from '#lib/components/app/stat-strip.svelte';
 	import { CONTROL } from '#lib/components/app/tokens.ts';
 	import { failureBand, type Band } from '#lib/components/app/transfer-band.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import {
+		Select,
+		SelectContent,
+		SelectItem,
+		SelectTrigger
+	} from '#lib/components/ui/select/index.js';
 	import { ToggleGroup, ToggleGroupItem } from '#lib/components/ui/toggle-group/index.js';
 	import type { DupesFrame, NeedsConfirmFrame, TrashFrame } from '#lib/engine/protocol.ts';
 	import { app } from '#lib/state/app.svelte.ts';
 	import { screens } from '#lib/state/screens.svelte.ts';
+	import { cn } from '#lib/utils.ts';
 	import { isInsideMount } from '#lib/util/mount.ts';
 	import { chooseFolders, revealPath } from '#lib/util/shell.ts';
-	import { formatBytes, plural, truncateFront } from '#lib/util/format.ts';
+	import { formatBytes, formatNumber, plural, truncateFront } from '#lib/util/format.ts';
 	import { createNow } from '#lib/util/now.svelte.ts';
 	import { ageOf, dayAge } from '#lib/util/relative-time.ts';
 
@@ -57,26 +80,107 @@
 	const trashBusy = $derived(screen.trashBusy);
 	const emptying = $derived(screen.emptying);
 	const restoring = $derived(screen.restoring);
+	const fuzzyBudgetNote = $derived(fuzzyBudgetCopy(scan?.fuzzyBudgetExhausted));
+	const trashUnreadableNote = $derived(
+		trash === null ? null : trashUnreadableCopy(trash.unreadable)
+	);
+	const staleReportNote = $derived(staleReportCopy(staleSelection));
 
 	const groups = $derived(scan?.groups ?? []);
+	const query = $derived(screen.query);
+	const tierFilter = $derived(screen.tierFilter);
+	const sort = $derived(screen.sort);
+	/** Filtering and ordering happen BEFORE paging: a hidden group is never counted. */
+	const filteredGroups = $derived(
+		sortGroups(filterGroups(groups, { query, tier: tierFilter }), sort)
+	);
+	const filteredKeys = $derived(filteredGroups.flatMap(groupKeys));
 
 	/**
 	 * 50 — measured: a real whole-drive scan's 5 262 groups / 15 848 rows froze the
 	 * webview hard enough that no script would run.
 	 */
 	const GROUPS_PAGE = 50;
+	const TIER_OPTIONS = [
+		{ value: 'all', label: 'All tiers' },
+		{ value: '1', label: 'Tier 1 · proven' },
+		{ value: '2', label: 'Tier 2 · same episode' },
+		{ value: '3', label: 'Tier 3 · name match' }
+	] as const;
+	const SORT_OPTIONS = [
+		{ value: 'size', label: 'Biggest first' },
+		{ value: 'name', label: 'Name A–Z' },
+		{ value: 'tier', label: 'Tier, then size' }
+	] as const;
+	/** plan-filters.svelte's trigger, with room for the short labels used here. */
+	const TRIGGER = cn(
+		CONTROL,
+		'h-8 max-w-full justify-between rounded-control border border-input bg-transparent px-2.5'
+	);
+
 	/**
-	 * Keyed by the report and the rule: a new scan or comparison starts at page one
-	 * because the key changed, with no state written during render.
+	 * Keyed by the report AND the view rule: a filter change starts at page one,
+	 * with no state written during render.
 	 */
 	let paging = $state<{ key: string; shown: number }>({ key: '', shown: GROUPS_PAGE });
-	const pageKey = $derived(`${scan?.scanId ?? ''}|${screen.mode}|${screen.level}`);
-	const shownCount = $derived(paging.key === pageKey ? paging.shown : GROUPS_PAGE);
-	const visibleGroups = $derived(groups.slice(0, shownCount));
-	const hiddenGroups = $derived(Math.max(0, groups.length - visibleGroups.length));
+	const pageKey = $derived(
+		makePageKey({
+			scanId: scan?.scanId ?? null,
+			mode: screen.mode,
+			level: screen.level,
+			query,
+			tier: tierFilter,
+			sort
+		})
+	);
+	const shownCount = $derived(shownFor(pageKey, paging, GROUPS_PAGE));
+	const visibleGroups = $derived(filteredGroups.slice(0, shownCount));
+	const hiddenGroups = $derived(Math.max(0, filteredGroups.length - visibleGroups.length));
+	const visibleKeys = $derived(new Set(visibleGroups.flatMap(groupKeys)));
+	/** Keys already ticked in groups the current view does not show. */
+	const hiddenSelected = $derived([...selection].filter((key) => !visibleKeys.has(key)).length);
+	const tierLabel = $derived(
+		TIER_OPTIONS.find((option) => option.value === String(tierFilter))?.label ?? 'All tiers'
+	);
+	const sortLabel = $derived(
+		SORT_OPTIONS.find((option) => option.value === sort)?.label ?? 'Biggest first'
+	);
 
 	function showMoreGroups(): void {
 		paging = { key: pageKey, shown: shownCount + GROUPS_PAGE };
+	}
+
+	function toggleKey(key: string): void {
+		if (staleSelection) return;
+		screen.selection = toggle(selection, key);
+	}
+
+	function selectGroup(keys: string[]): void {
+		if (staleSelection) return;
+		screen.selection = selectKeys(selection, keys);
+	}
+
+	function clearGroup(keys: string[]): void {
+		if (staleSelection) return;
+		screen.selection = clearKeys(selection, keys);
+	}
+
+	function selectFiltered(): void {
+		if (staleSelection) return;
+		screen.selection = selectNonKeepers(selection, filteredGroups);
+	}
+
+	function clearFiltered(): void {
+		if (staleSelection) return;
+		screen.selection = clearKeys(selection, filteredKeys);
+	}
+
+	function setTier(value: string | undefined): void {
+		screen.tierFilter = value === '1' ? 1 : value === '2' ? 2 : value === '3' ? 3 : 'all';
+	}
+
+	function setSort(value: string | undefined): void {
+		screen.sort = value === 'name' || value === 'tier' ? value : 'size';
 	}
 	const totals = $derived(groupTotals(selection, groups));
 	/** A ticking clock, so "scanned 4 minutes ago" stays true while it is read. */
@@ -206,9 +310,9 @@
 				value: formatBytes(current.reclaimableBytes),
 				hint: 'from this report'
 			},
-			{ label: 'Files scanned', value: plural(current.scannedFiles, 'file') },
+			{ label: 'Files compared', value: plural(current.scannedFiles, 'file') },
 			{
-				label: 'Bytes scanned',
+				label: 'Bytes compared',
 				value: formatBytes(current.scannedBytes),
 				tone: 'muted' as const
 			}
@@ -348,17 +452,24 @@
 		}
 	}
 
-	/** The confirmation: the typed word is the sheet's business, the id is ours. */
+	/** The confirmation: the typed word is the sheet's business, the id is its own. */
 	async function confirmMove(): Promise<void> {
 		const current = scan;
 		if (current === null || applying) return;
+		const actionId = confirmIdFor(pendingConfirm, current.scanId, 'dupes.apply');
+		if (actionId === null) {
+			screen.failure = confirmMismatchBand('dupes.apply');
+			screen.sheetOpen = false;
+			screen.pendingConfirm = null;
+			return;
+		}
 		screen.applying = true;
 		screen.failure = null;
 		try {
 			const answer = await app.port.send('dupes.apply', {
 				scanId: current.scanId,
 				keys: [...selection],
-				confirm: current.scanId
+				confirm: actionId
 			});
 			const outcome = applySummary(answer);
 			// `null` means the engine asked again: the sheet stays open with the
@@ -366,13 +477,16 @@
 			if (outcome === null) return;
 			screen.sheetOpen = false;
 			screen.pendingConfirm = null;
-			// Files have moved, so the report no longer describes the drive. It stays
-			// stale until the re-scan below produces a report; if that re-scan fails,
-			// the old one must not be ticable.
-			screen.staleSelection = true;
-			// A report whose files have just moved is out of date, so re-scan
-			// before anything else is offered.
-			await scanNow();
+			if (outcome.moved > 0) {
+				// Files have moved, so the report no longer describes the drive.
+				screen.staleSelection = true;
+				if ((current.mode ?? screen.mode) === 'identical') {
+					// Re-hashing a cold USB drive takes hours; the person decides when.
+					app.pushNotice('info', STALE_REPORT_COPY);
+				} else {
+					await scanNow({ refresh: false });
+				}
+			}
 			const notice = moveNotice(outcome);
 			app.pushNotice(notice.level, notice.text);
 			// The trash just grew, so the panel that offers to free it must appear
@@ -417,10 +531,14 @@
 				screen.staleSelection = true;
 			}
 			await refreshTrash();
-			// Same as after a move: the report belongs to the old drive, so rebuild
-			// it before anything else is offered. `refresh: true` because a restore
-			// is exactly the change a cached walk cannot have seen.
-			if (restored > 0) await scanNow({ refresh: true });
+			if (restored > 0 && (scan?.mode ?? screen.mode) === 'identical') {
+				// The same expensive re-hash applies to an undo: leave the stale report
+				// marked and let the person scan when they are ready.
+				app.pushNotice('info', STALE_REPORT_COPY);
+			} else if (restored > 0) {
+				// A name scan needs the new walk: a cached listing cannot see a restore.
+				await scanNow({ refresh: true });
+			}
 			app.pushNotice(
 				refused > 0 ? 'warn' : 'info',
 				refused > 0
@@ -505,9 +623,17 @@
 	async function confirmEmpty(): Promise<void> {
 		const current = trash;
 		if (current === null || emptying) return;
+		const actionId = confirmIdFor(pendingConfirm, current.trashId, 'trash.empty');
+		if (actionId === null) {
+			screen.failure = confirmMismatchBand('trash.empty');
+			screen.sheetOpen = false;
+			screen.pendingConfirm = null;
+			return;
+		}
 		screen.emptying = true;
 		screen.failure = null;
 		try {
+			// Scope was captured when the sheet was SHOWN; confirming never widens it.
 			const scope =
 				screen.emptyDays === null
 					? {}
@@ -515,7 +641,7 @@
 			const answer = await app.port.send('trash.empty', {
 				trashId: current.trashId,
 				...scope,
-				confirm: current.trashId
+				confirm: actionId
 			});
 			const record: Record<string, unknown> = { ...answer };
 			if ('needsConfirm' in record) return; // the engine asked again
@@ -536,17 +662,11 @@
 			app.pushNotice(
 				failed > 0 ? 'warn' : 'info',
 				failed > 0
-					? `Freed ${formatBytes(freed)}; ${plural(failed, 'folder')} could not be emptied.`
+					? `Freed ${formatBytes(freed)}; ${plural(failed, 'target')} could not be emptied.`
 					: `Freed ${formatBytes(freed)} from the drive.`
 			);
 			if (failed > 0) {
-				screen.failure = {
-					what: `${plural(failed, 'folder')} could not be emptied.`,
-					means:
-						'What was deleted is gone; what was refused is still in the trash and still taking space.',
-					todo: 'Read the refusal above. A folder another program is holding open cannot be removed.',
-					code: null
-				};
+				screen.failure = emptyFailureBand(record['refused']);
 			}
 		} catch (error) {
 			screen.sheetOpen = false;
@@ -560,7 +680,7 @@
 
 <PageHeader title="Duplicates" {summary}>
 	{#snippet actions()}
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
 			<ToggleGroup
 				type="single"
 				value={scope}
@@ -614,7 +734,7 @@
 	{/snippet}
 </PageHeader>
 
-<div class="flex flex-col gap-4 px-6 pb-24">
+<div class="flex flex-col gap-4 px-6 pb-28">
 	<!-- Choosing what to compare lives in its own block, not in the scan button.
 	     A scan you can press with nothing chosen is a scan that tidies somewhere
 	     you did not mean. -->
@@ -819,23 +939,28 @@
 				</span>
 			{/if}
 			{#if scan.io.errorCount > 0}
-				<span class="text-warning" data-numeric>
+				<span class="text-state-warning" data-numeric>
 					{plural(scan.io.errorCount, 'path')} could not be read.
 				</span>
 			{/if}
 			{#if scan.unreadableFiles > 0}
 				<!-- The difference between "nothing repeats" and "nothing I could
 				     look at repeats". A drive pulled out mid-scan lands here. -->
-				<span class="text-warning" data-numeric>
+				<span class="text-state-warning" data-numeric>
 					{plural(scan.unreadableFiles, 'file')} could not be re-read, so they were not compared.
 				</span>
 			{/if}
 			{#if scan.io.depthLimited > 0}
-				<span class="text-warning" data-numeric>
+				<span class="text-state-warning" data-numeric>
 					{plural(scan.io.depthLimited, 'folder')} were too deep to walk.
 				</span>
 			{/if}
 		</p>
+		{#if fuzzyBudgetNote !== null}
+			<p class="measure text-caption text-state-warning">
+				{fuzzyBudgetNote}
+			</p>
+		{/if}
 		{#if scan.io.via === 'glob'}
 			<p class="measure text-caption text-muted-foreground">
 				This scan used the built-in walker, which is correct but far slower on a mounted drive. {scan
@@ -860,13 +985,24 @@
 		</ErrorBand>
 	{/if}
 
-	{#if trash !== null && trash.totalFiles > 0}
+	{#if trashUnreadableNote !== null}
+		<section class="flex flex-col gap-2 rounded-surface border border-border bg-card p-4">
+			<h2 class="text-lead font-medium text-foreground">In the trash</h2>
+			<p class="measure text-body text-state-warning" role="status">
+				{trashUnreadableNote}
+			</p>
+			<p class="measure text-caption text-muted-foreground">
+				Nothing here is a count of what the trash holds, and no empty button can be offered for a
+				reading that failed.
+			</p>
+		</section>
+	{:else if trash !== null && trash.totalFiles > 0}
 		<!-- ABOVE the groups on purpose: "Move to trash" frees NOTHING on the same
 		     drive, so the bytes already waiting are the number a person can act on.
 		     Gated on FILES: a trash of zero-byte entries still needs a way out. -->
 		<section class="flex flex-col gap-3 rounded-surface border border-border bg-card p-4">
-			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-				<h2 class="text-lead font-medium text-foreground">In the trash</h2>
+			<div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+				<h2 class="min-w-0 text-lead font-medium text-foreground">In the trash</h2>
 				<span class="text-label text-muted-foreground" data-numeric>
 					{plural(trash.totalFiles, 'file')} · {formatBytes(trash.totalBytes)}
 				</span>
@@ -876,7 +1012,7 @@
 				on this same drive, so they still take the space they always did. Emptying the trash is the
 				step that frees it, and it cannot be undone.
 			</p>
-			<div class="flex flex-wrap items-center gap-2">
+			<div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
 				<Button
 					class={CONTROL}
 					size="sm"
@@ -890,7 +1026,7 @@
 				     that decides whether this is stale. Each row can go on its own,
 				     which is what `trash.empty`'s `days` was always for. -->
 				<ul
-					class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground"
+					class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-caption text-muted-foreground"
 					data-numeric
 				>
 					{#each trash.days as day (day.date)}
@@ -1014,6 +1150,12 @@
 		</div>
 	{/if}
 
+	{#if staleReportNote !== null}
+		<p class="measure text-caption text-state-warning" role="status">
+			{staleReportNote}
+		</p>
+	{/if}
+
 	{#if scanning && scan === null}
 		<div class="flex flex-col gap-2">
 			<SkeletonRows rows={8} label={`Scanning for duplicates · ${scanSeconds} s`} />
@@ -1028,24 +1170,91 @@
 	{:else if scan.groups.length === 0}
 		<EmptyState title="No duplicates found" body={`Nothing repeats. ${scanSentence(scan)}`} />
 	{:else}
-		<DupesGroups
-			groups={visibleGroups}
-			{selection}
-			ontoggle={(key) => (screen.selection = toggle(selection, key))}
-			onselectgroup={(keys) => (screen.selection = selectKeys(selection, keys))}
-			oncleargroup={(keys) => (screen.selection = clearKeys(selection, keys))}
-			onreveal={(path) => void revealPath(path)}
-		/>
-		{#if hiddenGroups > 0}
-			<!-- The count is the honesty: "50 groups" would hide that there are
-			     5 000 more, and the biggest are already first. -->
+		<section
+			class="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-surface border border-border bg-card p-3"
+			aria-label="Find duplicate groups"
+		>
+			<div class="relative min-w-0 flex-1 basis-48">
+				<Search
+					class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+					aria-hidden="true"
+				/>
+				<Input
+					class={cn(CONTROL, 'h-8 w-full border-input ps-7')}
+					placeholder="Find a group"
+					aria-label="Find groups by name, reason or path"
+					value={query}
+					oninput={(event) => (screen.query = event.currentTarget.value)}
+				/>
+			</div>
+			<Select type="single" value={String(tierFilter)} onValueChange={setTier}>
+				<SelectTrigger class={TRIGGER} aria-label="Tier">
+					<span class="truncate">{tierLabel}</span>
+				</SelectTrigger>
+				<SelectContent>
+					{#each TIER_OPTIONS as option (option.value)}
+						<SelectItem value={option.value} label={option.label}>{option.label}</SelectItem>
+					{/each}
+				</SelectContent>
+			</Select>
+			<Select type="single" value={sort} onValueChange={setSort}>
+				<SelectTrigger class={TRIGGER} aria-label="Sort groups">
+					<span class="truncate">{sortLabel}</span>
+				</SelectTrigger>
+				<SelectContent>
+					{#each SORT_OPTIONS as option (option.value)}
+						<SelectItem value={option.value} label={option.label}>{option.label}</SelectItem>
+					{/each}
+				</SelectContent>
+			</Select>
+			<Button
+				class={CONTROL}
+				size="sm"
+				variant="outline"
+				disabled={staleSelection || filteredGroups.length === 0}
+				onclick={selectFiltered}
+			>
+				Select non-keepers in filtered groups
+			</Button>
+			<Button
+				class={CONTROL}
+				size="sm"
+				variant="ghost"
+				disabled={staleSelection || selection.size === 0}
+				onclick={clearFiltered}
+			>
+				Clear filtered
+			</Button>
+		</section>
+		<p class="measure text-caption text-muted-foreground">
+			A name match is a lead, not proof — open the folder and look before deleting. Selecting adds
+			only copies that are neither kept nor flagged.
+		</p>
+		{#if filteredGroups.length === 0}
+			<EmptyState
+				title="No groups match these filters"
+				body={`This report has ${plural(groups.length, 'group')}, but none match the current search and tier. Clear the filters to see them.`}
+			/>
+		{:else}
+			<DupesGroups
+				groups={visibleGroups}
+				{selection}
+				disabled={staleSelection}
+				ontoggle={toggleKey}
+				onselectgroup={selectGroup}
+				oncleargroup={clearGroup}
+				onreveal={(path) => void revealPath(path)}
+			/>
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-caption text-muted-foreground">
 				<span data-numeric>
-					Showing {visibleGroups.length} of {plural(groups.length, 'group')}, biggest first.
+					Showing {formatNumber(visibleGroups.length)} of {plural(filteredGroups.length, 'group')} in
+					view, {sort === 'size' ? 'biggest first' : sort === 'name' ? 'by name' : 'by tier'}.
 				</span>
-				<Button class={CONTROL} size="sm" variant="outline" onclick={showMoreGroups}>
-					Show {Math.min(GROUPS_PAGE, hiddenGroups)} more
-				</Button>
+				{#if hiddenGroups > 0}
+					<Button class={CONTROL} size="sm" variant="outline" onclick={showMoreGroups}>
+						Show {formatNumber(Math.min(GROUPS_PAGE, hiddenGroups))} more
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	{/if}
@@ -1086,7 +1295,7 @@
 						<li class="flex flex-col gap-1 px-3 py-2">
 							<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 								<span class="font-mono text-label text-foreground tabular-nums" data-numeric>
-									{group.count}
+									{formatNumber(group.count)}
 								</span>
 								<span class="text-body text-foreground">{group.reason}</span>
 							</div>
@@ -1127,7 +1336,7 @@
 				Move {plural(totals.count, 'file')} to trash · {formatBytes(totals.bytes)}
 			</Button>
 
-			<p class="measure text-caption text-muted-foreground">
+			<p class="measure min-w-0 text-caption text-muted-foreground">
 				{#if staleSelection}
 					This selection no longer belongs to a live scan. Scan again before moving anything.
 				{:else}
@@ -1135,6 +1344,12 @@
 					until you empty the trash. A keeper is only a suggestion — tick it if you disagree.
 				{/if}
 			</p>
+			{#if hiddenSelected > 0}
+				<p class="measure min-w-0 text-caption text-state-warning" data-numeric>
+					Your selection includes {plural(hiddenSelected, 'file')} in groups not shown here. Filtering
+					changes the view, not what will move.
+				</p>
+			{/if}
 
 			<p class="sr-only" role="status" aria-live="polite">
 				{plural(totals.count, 'file')} selected · {formatBytes(totals.bytes)}

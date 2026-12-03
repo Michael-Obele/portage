@@ -46,8 +46,28 @@ const dupesFrame = {
       reason: 'byte-identical',
       label: null,
       members: [
-        { key: 'k0', path: '/a', relative: 'a', size: 10, hash: 'h', keep: true, score: null, scoreReason: null, suspicious: null },
-        { key: 'k1', path: '/b', relative: 'b', size: 10, hash: 'h', keep: false, score: null, scoreReason: null, suspicious: null }
+        {
+          key: 'k0',
+          path: '/a',
+          relative: 'a',
+          size: 10,
+          hash: 'h',
+          keep: true,
+          score: null,
+          scoreReason: null,
+          suspicious: null
+        },
+        {
+          key: 'k1',
+          path: '/b',
+          relative: 'b',
+          size: 10,
+          hash: 'h',
+          keep: false,
+          score: null,
+          scoreReason: null,
+          suspicious: null
+        }
       ],
       reclaimableBytes: 10
     },
@@ -57,8 +77,28 @@ const dupesFrame = {
       reason: 'same episode',
       label: 'S01E01 "x"',
       members: [
-        { key: 'k2', path: '/c', relative: 'c', size: 5, hash: null, keep: true, score: null, scoreReason: null, suspicious: null },
-        { key: 'k3', path: '/d', relative: 'd', size: 5, hash: null, keep: false, score: null, scoreReason: null, suspicious: null }
+        {
+          key: 'k2',
+          path: '/c',
+          relative: 'c',
+          size: 5,
+          hash: null,
+          keep: true,
+          score: null,
+          scoreReason: null,
+          suspicious: null
+        },
+        {
+          key: 'k3',
+          path: '/d',
+          relative: 'd',
+          size: 5,
+          hash: null,
+          keep: false,
+          score: null,
+          scoreReason: null,
+          suspicious: null
+        }
       ],
       reclaimableBytes: 5
     }
@@ -77,7 +117,16 @@ const purgeFrame = {
   type: 'purgePlan' as const,
   planId: 'plan-1',
   eligible: [
-    { key: 'p0', deviceId: 'd', serial: 's', srcPath: '/p0', destPath: '/d0', size: 1, proof: 'journal-hash', hash: 'h' }
+    {
+      key: 'p0',
+      deviceId: 'd',
+      serial: 's',
+      srcPath: '/p0',
+      destPath: '/d0',
+      size: 1,
+      proof: 'journal-hash',
+      hash: 'h'
+    }
   ],
   refused: [],
   bytesReclaimed: 1
@@ -192,10 +241,7 @@ describe('reports are invalidated, not silently kept', () => {
     s.dupes.scanning = true;
     // A terminal frame carries zeros. Painting them over the report would read
     // as "no duplicates found" when the truth is "the scan was stopped".
-    routeFrame(
-      { ...dupesFrame, phase: 'cancelled', groups: [], reclaimableBytes: 0 },
-      s
-    );
+    routeFrame({ ...dupesFrame, phase: 'cancelled', groups: [], reclaimableBytes: 0 }, s);
     expect(s.dupes.scanning).toBe(false);
     expect(s.dupes.scan?.groups.length).toBe(dupesFrame.groups.length);
     expect(s.dupes.failure?.what).toContain('stopped');
@@ -285,6 +331,92 @@ describe('an engine restart invalidates its reports, not the preferences', () =>
     expect(s.purge.reRead).toBe(true);
     expect(s.doctor.filter).toBe('problems');
   });
+});
+
+describe('a sheet cannot describe one report while confirming another', () => {
+  const moveSheet = (actionId: string): NeedsConfirmFrame =>
+    ({
+      v: PROTOCOL_VERSION,
+      type: 'needsConfirm',
+      actionId,
+      action: 'dupes.apply',
+      paths: ['/b'],
+      count: 1,
+      bytes: 10,
+      trashDir: '/trash'
+    }) as NeedsConfirmFrame;
+
+  const emptySheet = (actionId: string): NeedsConfirmFrame =>
+    ({
+      ...moveSheet(actionId),
+      action: 'trash.empty',
+      paths: ['/trash/2026-11-08']
+    }) as NeedsConfirmFrame;
+
+  test('a fresh dupes report closes the move sheet', () => {
+    const s = freshScreens();
+    routeFrame(moveSheet('scan-1'), s);
+    expect(s.dupes.sheetOpen).toBe(true);
+    routeFrame({ ...dupesFrame, scanId: 'scan-2' }, s);
+    expect(s.dupes.pendingConfirm).toBeNull();
+    expect(s.dupes.sheetOpen).toBe(false);
+  });
+
+  test('a new trash reading closes the empty sheet', () => {
+    const s = freshScreens();
+    routeFrame(emptySheet('trash-1'), s);
+    expect(s.dupes.sheetOpen).toBe(true);
+    routeFrame({ v: PROTOCOL_VERSION, type: 'trash', trashId: 'trash-2' } as never, s);
+    expect(s.dupes.pendingConfirm).toBeNull();
+    expect(s.dupes.sheetOpen).toBe(false);
+  });
+
+  test('a report for another action leaves the open sheet alone', () => {
+    const s = freshScreens();
+    routeFrame(emptySheet('trash-1'), s);
+    routeFrame(dupesFrame, s);
+    expect(s.dupes.pendingConfirm?.action).toBe('trash.empty');
+    expect(s.dupes.sheetOpen).toBe(true);
+  });
+});
+
+describe('duplicates view filters are intent', () => {
+  test('a new report does not reset the search, tier or order', () => {
+    const s = freshScreens();
+    s.dupes.query = 'frieren';
+    s.dupes.tierFilter = 3;
+    s.dupes.sort = 'name';
+    routeFrame(dupesFrame, s);
+    routeFrame({ ...dupesFrame, scanId: 'scan-2' }, s);
+    expect(s.dupes.query).toBe('frieren');
+    expect(s.dupes.tierFilter).toBe(3);
+    expect(s.dupes.sort).toBe('name');
+  });
+
+  test('a restart keeps the filters but drops the sheet', () => {
+    const s = freshScreens();
+    s.dupes.query = 'frieren';
+    s.dupes.sort = 'tier';
+    routeFrame(moveSheetForRestart(), s);
+    s.reset();
+    expect(s.dupes.query).toBe('frieren');
+    expect(s.dupes.sort).toBe('tier');
+    expect(s.dupes.pendingConfirm).toBeNull();
+    expect(s.dupes.sheetOpen).toBe(false);
+  });
+
+  function moveSheetForRestart(): NeedsConfirmFrame {
+    return {
+      v: PROTOCOL_VERSION,
+      type: 'needsConfirm',
+      actionId: 'scan-1',
+      action: 'dupes.apply',
+      paths: [],
+      count: 1,
+      bytes: 10,
+      trashDir: null
+    };
+  }
 });
 
 describe('a URL cannot start a copy — only a click can', () => {

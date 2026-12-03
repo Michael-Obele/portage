@@ -4,7 +4,11 @@
  * scope because a scan that finished on another tab would otherwise be lost.
  * Anything the engine owns stays there: an expired `scanId` is still refused.
  */
-import { selectionFor } from "#lib/components/app/dupes-view.ts";
+import {
+	selectionFor,
+	type DupeSort,
+	type DupeTierFilter
+} from '#lib/components/app/dupes-view.ts';
 import { emptyFilters, type PlanFilters, type PlanRow } from "#lib/components/app/plan-filters.ts";
 import type { DoctorFilter } from "#lib/components/app/doctor-view.ts";
 import type { Band } from "#lib/components/app/transfer-band.ts";
@@ -91,6 +95,10 @@ export class DupesScreen {
 	mode = $state<DupeMode>("name-and-size");
 	/** How close two names must be. */
 	level = $state<DupeLevel>("high");
+	/** View intent: it outlives tab changes and re-scans, unlike the report itself. */
+	query = $state('');
+	tierFilter = $state<DupeTierFilter>('all');
+	sort = $state<DupeSort>('size');
 	/**
 	 * What the drive's trash is still holding. A duplicate is MOVED to
 	 * `<destRoot>/.portage/trash/<date>/`, which frees nothing on the same drive,
@@ -340,10 +348,7 @@ export const screens = buildScreens(browserPrefs());
  * Pure enough to test: it takes the store bag as an argument rather than closing
  * over the singleton, so a test can drive it with fakes.
  */
-export function routeFrame(
-	frame: Frame,
-	into: ReturnType<typeof buildScreens> = screens
-): void {
+export function routeFrame(frame: Frame, into: ReturnType<typeof buildScreens> = screens): void {
 	switch (frame.type) {
 		case "plan": {
 			into.plan.plan = frame.plan;
@@ -352,6 +357,11 @@ export function routeFrame(
 			return;
 		}
 		case "dupes": {
+			// A fresh report invalidates the sheet that described an older one.
+			if (into.dupes.pendingConfirm?.action === 'dupes.apply') {
+				into.dupes.pendingConfirm = null;
+				into.dupes.sheetOpen = false;
+			}
 			// A cancelled or failed scan carries no report. Painting its zeros over
 			// an existing one would turn "stopped" into "no duplicates found".
 			if (frame.phase === "cancelled" || frame.phase === "failed") {
@@ -392,6 +402,10 @@ export function routeFrame(
 			return;
 		}
 		case "trash": {
+			if (into.dupes.pendingConfirm?.action === 'trash.empty') {
+				into.dupes.pendingConfirm = null;
+				into.dupes.sheetOpen = false;
+			}
 			// A `trash.empty` must echo back THIS frame's id, so the reading is
 			// captured whether or not the screen is mounted.
 			into.dupes.trash = frame;
