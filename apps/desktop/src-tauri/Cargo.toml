@@ -1,6 +1,6 @@
 [package]
 name = "portage-desktop"
-version = "0.1.26"
+version = "0.1.27"
 description = "Portage desktop"
 edition = "2024"
 rust-version = "1.90"
