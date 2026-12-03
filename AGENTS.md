@@ -100,6 +100,7 @@ cd apps/desktop && bun run build && bun run ui:sweep   # 9-step headless journey
   `const _: () = assert!(..)`.
 - **Never `console.log` in the engine** — stdout is the protocol.
 - **Windows directory `fsync` fails with EPERM** (verified on `windows-latest`); a transfer must refuse, not claim durability. Do not add a Windows transfer gate without solving this.
+- **A 41-segment fixture path exceeds Win32 `MAX_PATH`**; the scanner's deep-chain test is Unix-only. Linux keeps it.
 - **Windows CI sidecar placeholders need `.exe`**: `portage-<triple>.exe` and `portage-scan-<triple>.exe`; `tauri-build` copies each one at compile time.
 - **`upload-artifact@v4` artifacts are immutable**: parallel Linux and Windows jobs must use distinct names; download with a pattern and `merge-multiple: true`.
 

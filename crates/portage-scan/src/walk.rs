@@ -669,6 +669,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn a_deep_chain_is_walked_instead_of_overflowing() {
         // The real archive has a 462-segment chain. Build a short version and
         // assert the walker reaches the bottom of it.
