@@ -185,10 +185,11 @@ structural (a trap, a scope change, a release outcome), write it back.
 
 ## Known gaps
 
-- **A duplicate found outside `dest_root` cannot be moved.** `applySelection`
-  refuses any source outside `dest_root` (§6 rule 6), so a whole-drive scan of the
-  mount lists groups it can never act on. Widening the gate to the mount is a
-  security-posture decision, not a bug fix.
+- **A duplicate outside `dest_root` can move, but only on the same mount.**
+  `driveRootFor()` finds the mount holding `destRoot` (never `/`), and both
+  `applySelection` and `trash.restore` use it as the source boundary (§6 rule 6).
+  Trash, keep checks and survivor checks stay under `dest_root`. A second drive
+  still refuses.
 - **Undo is in memory, for one engine run.** `trash.restore` puts a moved file
   back from the engine's own move list (`src/serve/moves.ts`, capped at 200).
   Restart the engine and the list is gone, though the files are still in

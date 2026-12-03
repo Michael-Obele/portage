@@ -4,6 +4,7 @@
  * A handler returns its answer's `data` or throws; `describeError` turns a throw
  * into a sentence plus a fix.
  */
+import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as v from "valibot";
 
@@ -29,7 +30,7 @@ import {
 import { scanDevice, summarise, type Candidate } from "#lib/scan/scan.ts";
 import { AdbTransport } from "#lib/xfer/adb.ts";
 import { applyPurge, planPurge, type PurgePlan } from "#lib/xfer/purge.ts";
-import { applySelection, scanDuplicates } from "#lib/dedupe/index.ts";
+import { applySelection, driveRootFor, scanDuplicates } from "#lib/dedupe/index.ts";
 import { DEFAULT_LEVEL, DEFAULT_MODE } from "#lib/dedupe/types.ts";
 import { defaultScanIo, resilientScanIo } from "#lib/dedupe/scan-io.ts";
 import { emptyTrash, readTrash } from "#lib/dedupe/trash.ts";
@@ -982,19 +983,22 @@ const handlerTable = {
     // Remember where each file came from. This is what makes the move undoable
     // at all: the trash kept the bytes, but nothing recorded the origin.
     const day = entry.trashDir === null ? "" : (entry.trashDir.split("/").pop() ?? "");
-    const rootPrefix = `${entry.destRoot.replace(/\/+$/, "")}/`;
-    for (const moved of result.moved) {
-      ctx.moves.add({
-        from: moved.from,
-        to: moved.to,
-        relative: moved.from.startsWith(rootPrefix)
-          ? moved.from.slice(rootPrefix.length)
-          : moved.from,
-        name: moved.from.split("/").pop() ?? moved.from,
-        size: moved.bytes,
-        root: entry.destRoot,
-        day,
-      });
+    if (result.moved.length > 0) {
+      const sourceRoot = await driveRootFor(entry.destRoot);
+      const rootPrefix = `${sourceRoot.replace(/\/+$/, "")}/`;
+      for (const moved of result.moved) {
+        ctx.moves.add({
+          from: moved.from,
+          to: moved.to,
+          relative: moved.from.startsWith(rootPrefix)
+            ? moved.from.slice(rootPrefix.length)
+            : moved.from,
+          name: moved.from.split("/").pop() ?? moved.from,
+          size: moved.bytes,
+          root: entry.destRoot,
+          day,
+        });
+      }
     }
     ctx.frames.notice(
       result.refused.length > 0 ? "warn" : "info",
@@ -1317,6 +1321,7 @@ const handlerTable = {
   "trash.restore": async (args: ArgsFor<"trash.restore">, ctx: ServeContext) => {
     const resolved = await ctx.resolveConfig();
     const destRoot = requireDestRoot(resolved.config);
+    const sourceRoot = await driveRootFor(destRoot);
 
     // ANY unknown key refuses the WHOLE call, exactly like dupes.apply: a list
     // that half-exists is a list the person never saw.
@@ -1339,10 +1344,16 @@ const handlerTable = {
     let bytesRestored = 0;
 
     for (const record of records) {
-      // §6 rule 6, the same gate the move obeyed: never write outside the drive.
-      const target = resolveInside(destRoot, record.from);
+      // §6 rule 6, the same gate the move obeyed: never write off the drive.
+      const target = resolveInside(sourceRoot, record.from);
       if (target === null) {
-        refused.push({ relative: record.relative, reason: "outside dest_root" });
+        refused.push({
+          relative: record.relative,
+          reason:
+            sourceRoot === destRoot
+              ? "outside dest_root"
+              : "outside the drive holding dest_root",
+        });
         continue;
       }
       // The model is a snapshot; the drive is the truth. Both ends are checked.
@@ -1363,9 +1374,19 @@ const handlerTable = {
       }
       // The parent FIRST: a folder that cannot be read must refuse before the
       // target check, because `statSafe` reports unreadable as absent.
-      const dirOutcome = await ensureDirTracked(dirname(target), destRoot);
+      const dirOutcome = await ensureDirTracked(dirname(target), sourceRoot);
       if (dirOutcome.kind === "failed") {
         refused.push({ relative: record.relative, reason: dirOutcome.reason });
+        continue;
+      }
+      const realParent = await probe(destRoot, `realpath ${dirname(target)}`, () =>
+        realpath(dirname(target)),
+      );
+      if (realParent.kind !== "ok" || resolveInside(sourceRoot, realParent.value) === null) {
+        refused.push({
+          relative: record.relative,
+          reason: "the original folder resolves outside the drive; nothing was restored",
+        });
         continue;
       }
       const taken = await statSafe(target);

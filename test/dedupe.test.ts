@@ -4,13 +4,13 @@
  * NOT deleted: a dedupe tool that has never seen a false positive is not trustworthy.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, rm, mkdir, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { applySelection, scanDuplicates } from "../src/dedupe/index.ts";
 import { sampleHash, sha256File } from "../src/util/hash.ts";
-import { resolveInside } from "../src/util/paths.ts";
+import { relativePath, resolveInside } from "../src/util/paths.ts";
 
 async function drive(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "portage-dedupe-"));
@@ -512,6 +512,60 @@ describe("§6 rules 3, 5 and 6 — the apply path", () => {
       expect(await Bun.file(target.path).exists()).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a source on the same drive as dest_root moves into its trash", async () => {
+    const root = await drive();
+    const outside = await mkdtemp(join(tmpdir(), "portage-outside-"));
+    try {
+      await put(outside, "a/photo.jpg", 4096, 0x42);
+      await put(outside, "b/photo-copy.jpg", 4096, 0x42);
+      const report = await scanDuplicates({ roots: [outside] });
+      const target = report.groups[0]!.members.find((m) => !m.keep)!;
+
+      const result = await applySelection(report, [target.path], {
+        destRoot: root,
+        sourceRoot: tmpdir(),
+        now: Date.UTC(2026, 9, 3),
+      });
+      expect(result.refused).toHaveLength(0);
+      expect(result.moved).toHaveLength(1);
+      expect(result.moved[0]!.from).toBe(target.path);
+      // The trash mirrors the path inside the drive, not inside dest_root.
+      expect(result.moved[0]!.to).toBe(
+        join(root, ".portage/trash/2026-10-03", relativePath(tmpdir(), target.path)),
+      );
+      expect(await Bun.file(target.path).exists()).toBe(false);
+      expect(await Bun.file(result.moved[0]!.to).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("a symlinked source folder cannot send a move off the drive", async () => {
+    const sourceRoot = await mkdtemp(join(tmpdir(), "portage-srcroot-"));
+    const outside = await mkdtemp(join(tmpdir(), "portage-outside-"));
+    try {
+      await put(outside, "a/photo.jpg", 4096, 0x42);
+      await put(outside, "b/photo-copy.jpg", 4096, 0x42);
+      await symlink(outside, join(sourceRoot, "link"));
+      const report = await scanDuplicates({ roots: [outside] });
+      const member = report.groups[0]!.members.find((m) => !m.keep)!;
+      const realPath = member.path;
+      member.path = join(sourceRoot, "link", relativePath(outside, realPath));
+
+      const result = await applySelection(report, [member.path], {
+        destRoot: join(sourceRoot, "dest"),
+        sourceRoot,
+      });
+      expect(result.moved).toHaveLength(0);
+      expect(result.refused[0]!.reason).toContain("source folder resolves outside the drive");
+      expect(await Bun.file(realPath).exists()).toBe(true);
+    } finally {
+      await rm(sourceRoot, { recursive: true, force: true });
       await rm(outside, { recursive: true, force: true });
     }
   });

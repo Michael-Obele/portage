@@ -4,11 +4,19 @@
  * and it moves to trash after validation, never deletes. Every §6 rule in
  * docs/dedupe.md is enforced here in code, with a test for each.
  */
+import { realpath, stat } from "node:fs/promises";
+
 import { ALWAYS_EXCLUDED_DIRS } from "#lib/config/schema.ts";
 import { ensureDirTracked, moveFile, type ExecPath } from "#lib/util/durable.ts";
 import { statSafe } from "#lib/util/fs.ts";
-import { statDrive } from "#lib/util/probe.ts";
-import { dirname, localDayKey, normPath, resolveInside } from "#lib/util/paths.ts";
+import { probe, statDrive } from "#lib/util/probe.ts";
+import {
+  dirname,
+  localDayKey,
+  normPath,
+  relativePath,
+  resolveInside,
+} from "#lib/util/paths.ts";
 
 import {
   findByteIdentical,
@@ -388,11 +396,44 @@ export async function scanDuplicates(opts: ScanOptions): Promise<DupeReport> {
   };
 }
 
+/**
+ * The mount holding `root`, stopping at `/`: a whole-drive scan can act on the
+ * drive it found, but a root-filesystem destination never widens to the disk.
+ * Kept lexical so it matches the paths the walker reports.
+ */
+export async function driveRootFor(root: string): Promise<string> {
+  const start = root.replace(/\/+$/, "") || "/";
+  const info = await probe(root, `stat ${start}`, () => stat(start));
+  if (info.kind !== "ok") return start;
+  const dev = info.value.dev;
+  let at = start;
+  for (;;) {
+    const parent = dirname(at);
+    if (parent === at) break;
+    const up = await probe(root, `stat ${parent}`, () => stat(parent));
+    if (up.kind !== "ok" || up.value.dev !== dev) break;
+    at = parent;
+  }
+  return at === "/" ? start : at;
+}
+
+/** A symlinked parent can send a rename off the drive; the lexical gate cannot see it. */
+async function resolvesInside(
+  root: string,
+  dir: string,
+  probeRoot: string,
+): Promise<boolean> {
+  const real = await probe(probeRoot, `realpath ${dir}`, () => realpath(dir));
+  return real.kind === "ok" && resolveInside(root, real.value) !== null;
+}
+
 export interface ApplyOptions {
-  /** The drive being tidied. Nothing outside it may move. §6 rule 6. */
+  /** The drive being tidied. Trash and every guard stay under this root. */
   destRoot: string;
-  /** Where moves go. Defaults to `<destRoot>/.portage/trash/<YYYY-MM-DD>/`. */
+  /** Where moves go. Defaults to `<destRoot>/.portage/trash/<YYYY-MM-DD>`. */
   trashRoot?: string;
+  /** Sources allowed to move. Defaults to the mount holding `destRoot`. */
+  sourceRoot?: string;
   now?: number;
 }
 
@@ -418,6 +459,7 @@ export async function applySelection(
   const trashRoot =
     opts.trashRoot ??
     `${opts.destRoot}/.portage/trash/${localDayKey(new Date(opts.now ?? Date.now()))}`;
+  const sourceRoot = opts.sourceRoot ?? (await driveRootFor(opts.destRoot));
 
   for (const raw of selected) {
     const member = known.get(raw);
@@ -433,19 +475,30 @@ export async function applySelection(
       result.refused.push({ path: raw, reason: "marked keep" });
       continue;
     }
-    // §6 rule 6 — nothing outside dest_root. The check runs on the member's own
-    // absolute path: `member.relative` is relative to the scan root, so
-    // `destRoot + relative` names a different file (a real ENOENT).
-    const target = resolveInside(opts.destRoot, member.path);
+    // §6 rule 6 — nothing off the drive holding dest_root. The check runs on the
+    // member's own absolute path: `member.relative` is relative to the scan root,
+    // so `destRoot + relative` names a different file (a real ENOENT).
+    const target = resolveInside(sourceRoot, member.path);
     if (target === null) {
-      result.refused.push({ path: raw, reason: "outside dest_root" });
+      result.refused.push({
+        path: raw,
+        reason:
+          sourceRoot === opts.destRoot
+            ? "outside dest_root"
+            : "outside the drive holding dest_root",
+      });
+      continue;
+    }
+    if (!(await resolvesInside(sourceRoot, dirname(target), opts.destRoot))) {
+      result.refused.push({
+        path: raw,
+        reason: "the source folder resolves outside the drive; nothing was moved",
+      });
       continue;
     }
     // Where it lands inside the trash mirrors where it sat inside the drive,
     // so two roots that share a relative path cannot collide.
-    const insideDrive = target
-      .slice(opts.destRoot.replace(/\/+$/, "").length)
-      .replace(/^\/+/, "");
+    const insideDrive = relativePath(sourceRoot, target);
     // §6 rule 5 — never delete the last copy. Survivors are checked ON DISK: the
     // report is a snapshot, and a second apply on one scan moved the last copy
     // because the list still named a file that was already in the trash.
@@ -491,6 +544,13 @@ export async function applySelection(
       const dirOutcome = await ensureDirTracked(dirname(to), opts.destRoot);
       if (dirOutcome.kind === "failed") {
         result.refused.push({ path: raw, reason: dirOutcome.reason });
+        continue;
+      }
+      if (!(await resolvesInside(opts.destRoot, dirname(to), opts.destRoot))) {
+        result.refused.push({
+          path: raw,
+          reason: "the trash folder resolves outside dest_root; nothing was moved",
+        });
         continue;
       }
       const moveOutcome = await moveFile(opts.destRoot, target, to);

@@ -8,6 +8,7 @@ import {
   basename as bunBasename,
   dirname as bunDirname,
   extname as bunExtname,
+  relative as bunRelative,
 } from "node:path";
 
 /** Lowercase + normalise separators. The journal's lookup key. */
@@ -23,6 +24,11 @@ export function basename(p: string): string {
 /** Everything above the final component (`/a/b/c.mkv` -> `/a/b`). */
 export function dirname(p: string): string {
   return bunDirname(p);
+}
+
+/** `to` as seen from `from`, for paths inside one drive. */
+export function relativePath(from: string, to: string): string {
+  return bunRelative(from, to);
 }
 
 /**
