@@ -73,6 +73,7 @@ describe a surface that no longer exists, and their tests were deleted with it.
 **Still open**
 
 - `[!]` Windows installer builds in CI; no Windows hardware, so pull/verify, drive discovery and reclaim are unproven there.
+- `[!]` Windows CI runs compile gates and real-sidecar smoke checks, not the engine fixture suite — those tests assert POSIX paths and `df` output. Linux runs the full suite.
 - `[~]` Real-drive whole-drive **scan** is proven (35,057 files in 6.6 s). Still open: whole-drive → move → empty → `df` delta, because of the `dest_root` limit below.
 - `[x]` Real Tauri window driven: `driver_session` + `webview_*` worked once the debug shell was rebuilt with `TAURI_CONFIG` disabling the CSP (an async launch of the built binary needed that; `--config` alone did not).
 - `[ ]` **A duplicate outside `dest_root` cannot be moved.** A whole-drive scan of the mount lists groups `applySelection` refuses ("outside dest_root"). Widening the gate to the mount is a security-posture decision.

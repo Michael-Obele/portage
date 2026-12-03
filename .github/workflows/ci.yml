@@ -240,7 +240,7 @@ jobs:
         run: cargo test --features unix-bench
 
   windows:
-    name: windows (engine + shell + scanner)
+    name: windows (compile + smoke)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -258,9 +258,13 @@ jobs:
         run: |
           bun run typecheck
           bun run comments
-          bun run test
           bun run build
           bun run build:scanner
+      # The engine fixture suite asserts POSIX paths and `df` output. Windows
+      # proves the build and the real sidecar instead; the full suite stays a Linux gate.
+      - name: Windows smoke checks
+        shell: bash
+        run: bun test --preload ./scripts/preload.ts test/windows-smoke.test.ts
       - name: Tauri shell placeholders
         shell: bash
         run: |

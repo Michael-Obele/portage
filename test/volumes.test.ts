@@ -169,7 +169,7 @@ describe("volume enrichment", () => {
   });
 
   test("listVolumes keeps only real volumes and reads the mount options", async () => {
-    const volumes = await listVolumes(fakeSpawn, { isPortageDrive: async () => false });
+    const volumes = await listVolumes(fakeSpawn, { platform: "linux", isPortageDrive: async () => false });
     expect(volumes.map((v) => v.mountPoint)).toEqual(["/media/node/2TB", "/"]);
     expect(volumes[0]!.driver).toBe("ntfs3");
     expect(volumes[0]!.readOnly).toBe(false);
@@ -183,7 +183,7 @@ describe("volume enrichment", () => {
       cmd[0] === "lsblk"
         ? { code: 0, stdout: LSBLK, stderr: "", durationMs: 1 }
         : { code: 0, stdout: "ntfs3 ro,nosuid\n", stderr: "", durationMs: 1 };
-    const volumes = await listVolumes(ro, { isPortageDrive: async () => false });
+    const volumes = await listVolumes(ro, { platform: "linux", isPortageDrive: async () => false });
     expect(volumes[0]!.readOnly).toBe(true);
   });
 
@@ -194,7 +194,7 @@ describe("volume enrichment", () => {
       cmd[0] === "lsblk"
         ? { code: 0, stdout: LSBLK, stderr: "", durationMs: 1 }
         : { code: 1, stdout: "", stderr: "not mounted", durationMs: 1 };
-    const volumes = await listVolumes(blind, { isPortageDrive: async () => false });
+    const volumes = await listVolumes(blind, { platform: "linux", isPortageDrive: async () => false });
     expect(volumes[0]!.readOnly).toBeNull();
     expect(volumes[0]!.driver).toBe("ntfs");
   });
@@ -204,7 +204,7 @@ describe("volume enrichment", () => {
       cmd[0] === "lsblk"
         ? { code: 0, stdout: LSBLK, stderr: "", durationMs: 1 }
         : { code: 0, stdout: "ntfs3\n", stderr: "", durationMs: 1 };
-    const volumes = await listVolumes(blank);
+    const volumes = await listVolumes(blank, { platform: "linux" });
     expect(volumes[0]!.readOnly).toBeNull();
     expect(volumes[0]!.driver).toBe("ntfs3");
   });
@@ -212,7 +212,7 @@ describe("volume enrichment", () => {
   test("disk space is reported as non-negative numbers", async () => {
     // `diskSpace` shells out to the real `df` for a path that does not exist in
     // tests, so assert shape, not exact values.
-    const volumes = await listVolumes(fakeSpawn);
+    const volumes = await listVolumes(fakeSpawn, { platform: "linux" });
     for (const v of volumes) {
       expect(typeof v.totalBytes).toBe("number");
       expect(typeof v.freeBytes).toBe("number");
@@ -223,7 +223,7 @@ describe("volume enrichment", () => {
 
   test("a missing lsblk yields no volumes rather than throwing", async () => {
     const dead: SpawnFn = async () => ({ code: 127, stdout: "", stderr: "not found", durationMs: 1 });
-    expect(await listVolumes(dead)).toEqual([]);
+    expect(await listVolumes(dead, { platform: "linux" })).toEqual([]);
   });
 
   test("finds .portage at the mount root or one level in", async () => {
@@ -250,10 +250,10 @@ describe("bounded probes", () => {
   test("diskSpaceAsync parses df, and a failed df is null not zero", async () => {
     // `df -B1 --output=size,avail` prints TWO columns, header first.
     const ok = async () => ({ code: 0, stdout: "  Size   Avail\n   100      60\n", stderr: "", durationMs: 1 });
-    expect(await diskSpaceAsync(ok, "/x")).toEqual({ total: 100, free: 60 });
+    expect(await diskSpaceAsync(ok, "/x", 3_000, "linux")).toEqual({ total: 100, free: 60 });
 
     const bad = async () => ({ code: 1, stdout: "", stderr: "", durationMs: 1 });
-    expect(await diskSpaceAsync(bad, "/x")).toBeNull();
+    expect(await diskSpaceAsync(bad, "/x", 3_000, "linux")).toBeNull();
   });
 });
 
