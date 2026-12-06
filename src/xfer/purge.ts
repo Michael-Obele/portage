@@ -75,7 +75,7 @@ export async function planPurge(
 
     if (opts.verifyHash) {
       // Stronger: ask the phone and the drive, both, right now.
-      const [remote, local] = await Promise.all([
+      const [remoteResult, local] = await Promise.all([
         adb.hashRemote(device.serial, row.src_path),
         // A timeout counts toward the breaker through `probe` (R2.3).
         probe(
@@ -85,13 +85,17 @@ export async function planPurge(
           opts.hashDeadlineMs ?? flushDeadlineMs(row.size),
         ).then((read) => (read.kind === "ok" ? read.value : null)),
       ]);
-      if (!remote) {
+      if (remoteResult.kind !== "ok") {
         refused.push({
           srcPath: row.src_path,
-          reason: "phone-side hash unavailable",
+          reason:
+            remoteResult.kind === "missing"
+              ? "phone copy missing"
+              : `phone-side hash unavailable: ${remoteResult.reason}`,
         });
         continue;
       }
+      const remote = remoteResult.sha256;
       if (!local) {
         refused.push({
           srcPath: row.src_path,

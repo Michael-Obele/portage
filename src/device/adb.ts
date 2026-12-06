@@ -287,7 +287,7 @@ export class Adb {
     root: string,
     timeoutMs = 120_000,
   ): Promise<DeviceFile[]> {
-    const cmd = `find '${root}' -type f -printf '%s\\t%T@\\t%p\\n'`;
+    const cmd = `find ${quoteShellArg(root)} -type f -printf '%s\\t%T@\\t%p\\n'`;
     const res = await this.shell(serial, cmd, timeoutMs);
     if (res.code !== 0) return [];
 
@@ -312,12 +312,12 @@ export class Adb {
     return files;
   }
 
-  /** The device-side hash of a file. `sha256sum` is present in Android's toybox. */
-  async hashRemote(serial: string, path: string): Promise<string | null> {
-    const res = await this.shell(serial, `sha256sum '${path}'`, 300_000);
-    if (res.code !== 0) return null;
-    const first = stripCR(res.stdout).trim().split(/\s+/)[0] ?? "";
-    return /^[0-9a-f]{64}$/i.test(first) ? first.toLowerCase() : null;
+  /**
+   * The device-side hash of a file, with the same quoting and reasons as
+   * `sha256Phone`. 300 s covers a multi-GB file on a slow phone.
+   */
+  async hashRemote(serial: string, path: string): Promise<PhoneHash> {
+    return await this.sha256Phone(serial, path, 300_000);
   }
 
   /** Hasher availability — the Pixel ships sha256sum; older devices may not. */
@@ -361,7 +361,7 @@ export class Adb {
         "-s",
         serial,
         "exec-out",
-        `tail -c +${skipBytes + 1} '${remotePath}'`,
+        `tail -c +${skipBytes + 1} ${quoteShellArg(remotePath)}`,
       ],
       { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
     );
@@ -452,13 +452,13 @@ export class Adb {
    * transports is what keeps "nothing is deleted as a side effect" checkable.
    */
   async removeDeviceFile(serial: string, path: string): Promise<boolean> {
-    const res = await this.shell(serial, `rm -f -- '${path}'`);
+    const res = await this.shell(serial, `rm -f -- ${quoteShellArg(path)}`);
     return res.code === 0;
   }
 
   /** Does this exact path exist on the device? */
   async exists(serial: string, path: string): Promise<boolean> {
-    const res = await this.shell(serial, `test -f '${path}'`);
+    const res = await this.shell(serial, `test -f ${quoteShellArg(path)}`);
     return res.code === 0;
   }
 

@@ -2218,6 +2218,57 @@ describe("send phone operations", () => {
     expect((await noTool.adb.sha256Phone("S", "/sdcard/f", 1000)).kind).toBe("unreadable");
   });
 
+  test("hashRemote quotes an apostrophe instead of splitting the path", async () => {
+    const { Adb } = await import("../src/device/adb.ts");
+    const { realSpawn } = await import("../src/util/spawn.ts");
+    const dir = await mkdtemp(join(tmpdir(), "hash-remote-"));
+    try {
+      const folder = join(dir, "Kuroko's Basketball 3");
+      await mkdir(folder, { recursive: true });
+      const path = join(folder, "01. Kuroko's Basketball 3.mkv");
+      await writeFile(path, "hello");
+      const fake = join(dir, "adb");
+      // Behaves like a device shell: run the command adb handed it.
+      await writeFile(fake, `#!/bin/sh\nshift 3\nexec sh -c "$*"\n`);
+      await Bun.$`chmod +x ${fake}`.quiet();
+      const adb = new Adb(fake, realSpawn);
+
+      expect((await adb.hashRemote("S", path)).kind).toBe("ok");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an apostrophe survives walk, exists, execOutTail and removeDeviceFile", async () => {
+    const { Adb } = await import("../src/device/adb.ts");
+    const { realSpawn } = await import("../src/util/spawn.ts");
+    const dir = await mkdtemp(join(tmpdir(), "phone-shell-"));
+    try {
+      const folder = join(dir, "Kuroko's Basketball 3");
+      await mkdir(folder, { recursive: true });
+      const path = join(folder, "01. Kuroko's Basketball 3.mkv");
+      await writeFile(path, "0123456789");
+      const fake = join(dir, "adb");
+      await writeFile(fake, `#!/bin/sh\nshift 3\nexec sh -c "$*"\n`);
+      await Bun.$`chmod +x ${fake}`.quiet();
+      const adb = new Adb(fake, realSpawn);
+
+      expect(await adb.exists("S", path)).toBe(true);
+      expect(await adb.exists("S", `${path}.nope`)).toBe(false);
+      expect((await adb.walk("S", folder)).map((file) => file.path)).toEqual([path]);
+
+      const tail = await adb.execOutTail("S", path, 4);
+      if (!(tail.stdout instanceof ReadableStream)) throw new Error("no stdout stream");
+      expect(await new Response(tail.stdout).text()).toBe("456789");
+      await tail.exited;
+
+      expect(await adb.removeDeviceFile("S", path)).toBe(true);
+      expect(await Bun.file(path).exists()).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("syncPhone runs the device shell's sync, never the adb sync subcommand", async () => {
     const r = await rig(() => ({}));
     expect(await r.adb.syncPhone("S", 1000)).toEqual({ kind: "ok" });

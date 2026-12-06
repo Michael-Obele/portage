@@ -21,6 +21,7 @@ import type {
 } from "../src/xfer/transport.ts";
 import type { PlannedFile, PlanResult } from "../src/plan/plan.ts";
 import { sha256File } from "../src/util/hash.ts";
+import type { PhoneHash } from "../src/send/types.ts";
 import { silentLogger } from "../src/util/log.ts";
 import {
   fakeDevice,
@@ -79,9 +80,12 @@ const copiesBytes =
     return { status: "copied", bytes: size } as const;
   };
 
-/** A fake phone that can be told to return a good or a bad hash. */
+/** A fake phone that can be told to return a good hash or none at all. */
 const phone = (hash: string | null) => ({
-  hashRemote: async () => hash,
+  hashRemote: async (): Promise<PhoneHash> =>
+    hash === null
+      ? { kind: "unreadable", reason: "the phone has no sha256sum" }
+      : { kind: "ok", sha256: hash },
 });
 
 function plannedFile(
@@ -140,7 +144,7 @@ function planOf(files: PlannedFile[]): PlanResult {
 
 function engineFor(
   transport: Transport,
-  adb: { hashRemote: (serial: string, path: string) => Promise<string | null> },
+  adb: { hashRemote: (serial: string, path: string) => Promise<PhoneHash> },
   overrides: Partial<EngineOptions> = {},
 ): EngineOptions {
   return {
@@ -224,7 +228,7 @@ describe("the verification gate", () => {
       engineFor(transport, {
         hashRemote: async () => {
           hashCalls++;
-          return sha256OfBytes(4096);
+          return { kind: "ok" as const, sha256: sha256OfBytes(4096) };
         },
       }),
     );
@@ -249,7 +253,10 @@ describe("the verification gate", () => {
     expect(summary.verified).toBe(0);
     expect(transport.deleted).toEqual([]);
     expect(journal.listRecent(1)[0]?.last_error).toContain(
-      "sha256sum unavailable",
+      "phone-side hash unavailable",
+    );
+    expect(journal.listRecent(1)[0]?.last_error).toContain(
+      "the phone has no sha256sum",
     );
   });
 
@@ -1317,9 +1324,10 @@ describe("durability order", () => {
     const device = fakeDevice();
     const transport = recordingTransport(copiesBytes(SIZE), events);
     const adb = {
-      hashRemote: async (_serial: string, srcPath: string) => {
+      hashRemote: async (_serial: string, srcPath: string): Promise<PhoneHash> => {
         events.push("hash");
-        return phoneHash.get(srcPath) ?? null;
+        const hash = phoneHash.get(srcPath);
+        return hash ? { kind: "ok", sha256: hash } : { kind: "missing" };
       },
     };
     const durability: Durability = {

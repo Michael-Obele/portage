@@ -446,22 +446,21 @@ async function verifyFile(
     };
   }
 
-  const remoteHash = await opts.adb.hashRemote(
-    device.serial,
-    candidate.srcPath,
-  );
-  if (!remoteHash) {
+  const remote = await opts.adb.hashRemote(device.serial, candidate.srcPath);
+  if (remote.kind !== "ok") {
     return {
       ok: false,
       reason:
-        "phone-side sha256sum unavailable — refusing to claim verification",
+        remote.kind === "missing"
+          ? "the phone copy disappeared before verification"
+          : `phone-side hash unavailable: ${remote.reason}`,
     };
   }
 
-  if (remoteHash !== localHash) {
+  if (remote.sha256 !== localHash) {
     return {
       ok: false,
-      reason: `content mismatch: phone ${remoteHash.slice(0, 12)}…, drive ${localHash.slice(0, 12)}…`,
+      reason: `content mismatch: phone ${remote.sha256.slice(0, 12)}…, drive ${localHash.slice(0, 12)}…`,
     };
   }
 
