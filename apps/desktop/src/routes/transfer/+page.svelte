@@ -299,7 +299,7 @@
 	{:else if !live && !ended && startFailure === null}
 		<SkeletonRows rows={4} label="Starting the run" />
 	{:else}
-		<TransferHero overall={view.overall} proof={view.proof} settled={ended} />
+		<TransferHero overall={view.overall} proof={view.proof} settled={ended} unit={app.rateUnit} />
 
 		<!-- Visible only: the layout owns the one live region, fed by this same
 		     string, so a second `aria-live` would announce every change twice. Never
@@ -354,7 +354,7 @@
 				Throughput chart — instant versus average over the run
 			</summary>
 			<div class="pt-3">
-				<TransferChart {series} {firstVerifyAt} />
+				<TransferChart {series} {firstVerifyAt} unit={app.rateUnit} />
 			</div>
 		</details>
 	{/if}

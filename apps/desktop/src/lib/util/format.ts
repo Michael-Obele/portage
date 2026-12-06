@@ -24,12 +24,21 @@ export function formatBytes(n: number): string {
 }
 
 /**
- * A throughput, or `—`.
- *
- * The engine prints MB/s only; below 1 MB/s that rounds to `0.0 MB/s`, which is
- * a lie about a link that is still moving. KB/s fills that gap.
+ * How a rate is written. `auto` scales B/s → GB/s in powers of 1000; the rest
+ * are fixed so two numbers can be compared without converting in your head.
  */
-export function formatRate(bytesPerSecond: number | null): string {
+export const RATE_UNITS = ["auto", "mb", "mib", "mbit"] as const;
+export type RateUnit = (typeof RATE_UNITS)[number];
+
+/**
+ * A throughput in the chosen unit, or `—`. The engine prints MB/s only; below
+ * 1 MB/s that rounds to `0.0 MB/s`, a lie about a moving link. `auto` fills the
+ * gap with KB/s, and a fixed unit says `<0.1` rather than an unmeasured zero.
+ */
+export function formatRate(
+	bytesPerSecond: number | null,
+	unit: RateUnit = "auto",
+): string {
 	if (
 		bytesPerSecond === null ||
 		!Number.isFinite(bytesPerSecond) ||
@@ -37,11 +46,23 @@ export function formatRate(bytesPerSecond: number | null): string {
 	) {
 		return DASH;
 	}
+	if (unit === "mb") return fixedRate(bytesPerSecond / 1_000_000, "MB/s");
+	if (unit === "mib") return fixedRate(bytesPerSecond / 1024 ** 2, "MiB/s");
+	if (unit === "mbit") return fixedRate((bytesPerSecond * 8) / 1_000_000, "Mbit/s");
 	if (bytesPerSecond < 1_000) return `${Math.round(bytesPerSecond)} B/s`;
 	if (bytesPerSecond < 1_000_000) {
 		return `${(bytesPerSecond / 1_000).toFixed(1)} KB/s`;
 	}
-	return `${(bytesPerSecond / 1_000_000).toFixed(1)} MB/s`;
+	if (bytesPerSecond < 1_000_000_000) {
+		return `${(bytesPerSecond / 1_000_000).toFixed(1)} MB/s`;
+	}
+	return `${(bytesPerSecond / 1_000_000_000).toFixed(1)} GB/s`;
+}
+
+/** One decimal, but never `0.0` for a link that is still moving. */
+function fixedRate(value: number, unit: string): string {
+	const rounded = value.toFixed(1);
+	return rounded === "0.0" ? `<0.1 ${unit}` : `${rounded} ${unit}`;
 }
 
 /**

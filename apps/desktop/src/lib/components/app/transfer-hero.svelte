@@ -6,7 +6,7 @@
 	 * they differ by a factor of two on a bad cable.
 	 */
 	import type { Overall } from '#lib/engine/protocol.ts';
-    import { formatBytes, formatDuration, formatRate } from '#lib/util/format.ts';
+    import { formatBytes, formatDuration, formatRate, type RateUnit } from '#lib/util/format.ts';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { cn } from '#lib/utils.ts';
 	import { pct, rates, type ProofCounts } from '#lib/state/run.ts';
@@ -17,11 +17,14 @@
 		proof,
 		/** Whether the end-of-run summary has landed, so every counter is knowable. */
 		settled = true,
+		/** How a rate is written; chosen in Settings. */
+		unit = 'auto',
 		class: className
 	}: {
 		overall: Overall;
 		proof: ProofCounts;
 		settled?: boolean;
+		unit?: RateUnit;
 		class?: string;
 	} = $props();
 
@@ -33,13 +36,13 @@
 		{
 			key: 'instant',
 			label: 'Instant rate',
-			value: formatRate(both.instant),
+			value: formatRate(both.instant, unit),
 			note: 'measured over the last second'
 		},
 		{
 			key: 'average',
 			label: 'Average rate',
-			value: formatRate(both.average),
+			value: formatRate(both.average, unit),
 			note: 'measured over the whole run'
 		}
 	]);

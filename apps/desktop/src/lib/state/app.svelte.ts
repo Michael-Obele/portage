@@ -27,7 +27,8 @@ import type {
 	ReadyFrame,
 	Volume,
 } from "#lib/engine/protocol.ts";
-import { asBoolean, browserPrefs, PREF_KEYS, readPref, writePref } from "#lib/state/prefs.ts";
+import { asBoolean, asOneOf, browserPrefs, PREF_KEYS, readPref, writePref } from "#lib/state/prefs.ts";
+import { RATE_UNITS, type RateUnit } from "#lib/util/format.ts";
 
 export type ConnectionStatus =
 	| "connecting"
@@ -136,6 +137,8 @@ class AppState {
 	uiScale = $state<UiScale>(1);
 	/** Skip the typed word on the duplicate move sheet only. Machine-local. */
 	skipMoveConfirm = $state(false);
+	/** How every rate is written. Display only; the engine never sees it. */
+	rateUnit = $state<RateUnit>("auto");
 	/** The engine speaks a version this app does not. Fatal, and shown. */
 	protocolMismatch = $state<number | null>(null);
 	/** The last few stderr lines, so the banner can name the real reason. */
@@ -189,6 +192,7 @@ class AppState {
 		this.theme = readStoredTheme();
 		this.uiScale = readStoredScale();
 		this.skipMoveConfirm = readStoredSkipMoveConfirm();
+		this.rateUnit = readPref(browserPrefs(), PREF_KEYS.rateUnit, asOneOf(RATE_UNITS), "auto");
 		this.applyTheme();
 		this.applyUiScale();
 
@@ -412,6 +416,12 @@ class AppState {
 	setSkipMoveConfirm(skip: boolean): void {
 		this.skipMoveConfirm = skip;
 		writePref(browserPrefs(), PREF_KEYS.skipMoveConfirm, skip);
+	}
+
+	/** Display only, so it applies at once and no engine restart is involved. */
+	setRateUnit(unit: RateUnit): void {
+		this.rateUnit = unit;
+		writePref(browserPrefs(), PREF_KEYS.rateUnit, unit);
 	}
 
 	// --- actions -------------------------------------------------------------

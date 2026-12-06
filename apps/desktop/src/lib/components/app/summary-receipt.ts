@@ -3,7 +3,7 @@
  * them. Every figure comes from the engine's `EngineSummary`, never a UI clock.
  */
 import type { DeviceInfo, EngineSummary } from "#lib/engine/protocol.ts";
-import { DASH, formatBytes, formatDuration, formatRate, plural } from "#lib/util/format.ts";
+import { DASH, formatBytes, formatDuration, formatRate, plural, type RateUnit } from "#lib/util/format.ts";
 import { baseName } from "#lib/components/app/plan-filters.ts";
 
 export interface ReceiptHeadline {
@@ -20,7 +20,10 @@ export interface ReceiptHeadline {
  * `transferred + failed` is what makes "20 of 23" mean something; with no
  * failures there is no ratio to state.
  */
-export function receiptHeadline(summary: EngineSummary): ReceiptHeadline {
+export function receiptHeadline(
+	summary: EngineSummary,
+	unit: RateUnit = "auto",
+): ReceiptHeadline {
 	const attempted = summary.transferred + summary.failed;
 	const files =
 		summary.failed > 0
@@ -28,7 +31,7 @@ export function receiptHeadline(summary: EngineSummary): ReceiptHeadline {
 			: plural(summary.transferred, "file");
 	const bytes = formatBytes(summary.bytesMoved);
 	const duration = formatDuration(summary.durationMs / 1000);
-	const rate = formatRate(summary.rateBps);
+	const rate = formatRate(summary.rateBps, unit);
 	return {
 		files,
 		bytes,

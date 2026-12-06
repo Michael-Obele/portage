@@ -7,7 +7,7 @@
 	 */
 	import { LineChart } from 'layerchart';
 
-	import { DASH, formatDuration, formatRate } from '#lib/util/format.ts';
+	import { DASH, formatDuration, formatRate, type RateUnit } from '#lib/util/format.ts';
 	import { cn } from '#lib/utils.ts';
 	import { ChartContainer, type ChartConfig } from '#lib/components/ui/chart/index.js';
 	import { seriesDrift, seriesSummary, type RateSample } from '#lib/components/app/transfer-series.ts';
@@ -15,11 +15,14 @@
 	let {
 		series,
 		firstVerifyAt,
+		unit = 'auto',
 		class: className
 	}: {
 		series: RateSample[];
 		/** Run seconds at which the first file verified, or `null`. */
 		firstVerifyAt: number | null;
+		/** How a rate is written; chosen in Settings. */
+		unit?: RateUnit;
 		class?: string;
 	} = $props();
 
@@ -56,11 +59,20 @@
 	);
 	const enough = $derived(chartRows.length >= 2);
 
-	const summary = $derived(seriesSummary(series, firstVerifyAt));
+	const summary = $derived(seriesSummary(series, firstVerifyAt, unit));
 	const drift = $derived(seriesDrift(series));
 	const caption = $derived(
 		`${formatDuration(series[0]?.t ?? 0)} to ${formatDuration(series[series.length - 1]?.t ?? 0)} of the run`
 	);
+
+	/** A tick is a magnitude, so zero stays `0` rather than the no-measurement dash. */
+	function rateTick(value: number): string {
+		return value === 0 ? '0' : formatRate(value, unit);
+	}
+
+	function secondsTick(value: number): string {
+		return `${Number.isInteger(value) ? value : value.toFixed(1)} s`;
+	}
 </script>
 
 <section class={cn('flex flex-col gap-2', className)}>
@@ -95,6 +107,15 @@
 				legend={false}
 				motion="none"
 				padding={{ top: 4, right: 8, bottom: 4, left: 84 }}
+				props={{
+					xAxis: { format: secondsTick },
+					yAxis: { format: rateTick },
+					tooltip: {
+						hideTotal: true,
+						header: { format: (value: number) => formatDuration(value) },
+						item: { format: (value: number) => formatRate(value, unit) }
+					}
+				}}
 				annotations={firstVerifyAt === null
 					? []
 					: [{ type: 'line' as const, x: firstVerifyAt, label: 'first verify' }]}
@@ -142,10 +163,10 @@
 								{formatDuration(sample.t)}
 							</td>
 							<td class="px-3 py-1 text-right font-mono text-foreground">
-								{sample.instant === null ? DASH : formatRate(sample.instant)}
+								{sample.instant === null ? DASH : formatRate(sample.instant, unit)}
 							</td>
 							<td class="px-3 py-1 text-right font-mono text-foreground">
-								{sample.average === null ? DASH : formatRate(sample.average)}
+								{sample.average === null ? DASH : formatRate(sample.average, unit)}
 							</td>
 						</tr>
 					{:else}

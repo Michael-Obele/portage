@@ -20,6 +20,7 @@
 		isHeadroom,
 		isQuietSeconds,
 		JOBS_CHOICES,
+		RATE_UNIT_CHOICES,
 		TRANSPORT_CHOICES
 	} from './settings-fields.ts';
 
@@ -445,8 +446,8 @@
 		<div class="flex flex-col gap-1">
 			<h2 id="appearance" class="text-lead font-medium text-foreground">Appearance</h2>
 			<p class={PROSE}>
-				Both of these belong to this window, not to a drive, so they stay on this machine whatever
-				you plug in.
+				These belong to this window, not to a drive, so they stay on this machine whatever you
+				plug in.
 			</p>
 		</div>
 
@@ -483,6 +484,26 @@
 			<p class="text-caption text-muted-foreground">
 				Every text size, row height and space in the app scales together. Ctrl and plus or minus
 				steps through these; Ctrl and 0 goes back to 100 %.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-label font-medium text-foreground">Rate units</span>
+			<div role="group" aria-label="Rate units" class="flex flex-wrap gap-1">
+				{#each RATE_UNIT_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={app.rateUnit === choice.value}
+						class={SEGMENT}
+						onclick={() => app.setRateUnit(choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				{RATE_UNIT_CHOICES.find((choice) => choice.value === app.rateUnit)?.note ?? ''}
+				Used wherever a speed is shown: the transfer chart, its table and the summary.
 			</p>
 		</div>
 

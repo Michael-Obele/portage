@@ -58,7 +58,7 @@
 		/>
 	{:else}
 		<SummaryReceipt
-			headline={receiptHeadline(summary)}
+			headline={receiptHeadline(summary, app.rateUnit)}
 			proof={proofLine(summary)}
 			proofSentence={proofSentence(summary)}
 			failures={receiptFailures(summary, deviceId)}

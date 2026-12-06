@@ -12,7 +12,7 @@ import {
 	stalledFor,
 	type RunView,
 } from "#lib/state/run.ts";
-import { DASH, formatPercent, formatRate, plural } from "#lib/util/format.ts";
+import { DASH, formatPercent, formatRate, plural, type RateUnit } from "#lib/util/format.ts";
 import { baseName } from "#lib/components/app/plan-filters.ts";
 
 /** One point on the rate chart. `t` is the frame's own elapsed seconds. */
@@ -84,14 +84,18 @@ export function nextFirstVerify(
  * The sentence above the chart. A number in a sentence is what a person
  * actually reads, so the chart is never the only way to the numbers.
  */
-export function seriesSummary(series: RateSample[], firstVerifyAt: number | null): string {
+export function seriesSummary(
+	series: RateSample[],
+	firstVerifyAt: number | null,
+	unit: RateUnit = "auto",
+): string {
 	if (series.length === 0) {
 		return "No samples yet. The chart starts once the engine reports a rate.";
 	}
 	const last = series[series.length - 1] as RateSample;
 	const parts = [
-		`instant ${formatRate(last.instant)}`,
-		`average ${formatRate(last.average)}`,
+		`instant ${formatRate(last.instant, unit)}`,
+		`average ${formatRate(last.average, unit)}`,
 		`sampled over ${formatSeconds(last.t)}`,
 	];
 	const text = parts.join(", ") + ".";

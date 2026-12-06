@@ -62,6 +62,23 @@ describe("formatRate", () => {
 		expect(formatRate(null)).toBe(DASH);
 		expect(formatRate(0)).toBe(DASH);
 	});
+
+	test("auto scales past MB/s and past KB/s", () => {
+		expect(formatRate(2_500_000_000)).toBe("2.5 GB/s");
+		expect(formatRate(500)).toBe("500 B/s");
+	});
+
+	test("a fixed unit is fixed, whichever magnitude", () => {
+		expect(formatRate(36_400_000, "mb")).toBe("36.4 MB/s");
+		expect(formatRate(36_400_000, "mib")).toBe("34.7 MiB/s");
+		expect(formatRate(36_400_000, "mbit")).toBe("291.2 Mbit/s");
+	});
+
+	test("a fixed unit says <0.1 instead of a zero it did not measure", () => {
+		expect(formatRate(1_000, "mb")).toBe("<0.1 MB/s");
+		expect(formatRate(1_000, "mib")).toBe("<0.1 MiB/s");
+		expect(formatRate(1_000, "mbit")).toBe("<0.1 Mbit/s");
+	});
 });
 
 describe("formatDuration and the ETA", () => {

@@ -22,7 +22,9 @@ export const PREF_KEYS = {
 	/** `'all' | 'problems'` — the Doctor's filter. */
 	doctorFilter: 'portage-doctor-filter',
 	/** `boolean` — skip the typed word on the duplicate move sheet. */
-	skipMoveConfirm: 'portage-skip-move-confirm'
+	skipMoveConfirm: 'portage-skip-move-confirm',
+	/** `'auto' | 'mb' | 'mib' | 'mbit'` — how every rate is written. */
+	rateUnit: 'portage-rate-unit'
 } as const;
 
 /** The slice of `Storage` this module needs, so a test can fake it. */
