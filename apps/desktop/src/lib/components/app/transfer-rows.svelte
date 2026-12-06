@@ -38,8 +38,11 @@
 	);
 </script>
 
+<!-- Taller than the app's 2rem rows: each file stacks a name over a path, and
+     the content already sets a ~39 px floor, so the token must clear it. The
+     cap stays eight rows, written against the same token. -->
 <DataTable
-	class={cn('max-h-[calc(2rem+39px*8)]', className)}
+	class={cn('max-h-[calc(2rem+var(--row-h)*8)] [--row-h:3rem]', className)}
 	columns={COLUMNS}
 	{rows}
 	rowKey={(row) => row.key}
