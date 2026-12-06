@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.27](https://github.com/Michael-Obele/portage/compare/v0.1.26...v0.1.27) (2026-12-06)
+
+
+### Features
+
+* **desktop:** build Windows NSIS installer ([d1e0dd1](https://github.com/Michael-Obele/portage/commit/d1e0dd1ce2e878d57fa0f8241371e94d1e22bb84))
+* **desktop:** choose rate units for every speed ([ebb3d3c](https://github.com/Michael-Obele/portage/commit/ebb3d3cf279edeff6e0f6928804a2ff8f34d1714))
+
+
+### Bug Fixes
+
+* **desktop:** give transfer rows room to breathe ([525ec7a](https://github.com/Michael-Obele/portage/commit/525ec7a3c06213a1be0c83543f85233ae9682788))
+* **engine:** quote phone paths in shell commands ([3a6fbc5](https://github.com/Michael-Obele/portage/commit/3a6fbc56409e99a21532971ae5e3bac3fd41faa6))
+
+
+### CI
+
+* narrow Windows gate to compile and smoke checks ([f9d4e5d](https://github.com/Michael-Obele/portage/commit/f9d4e5d5f4090ce2105108be78b006fce66c6d64))
+
+
+### Tests
+
+* assert Windows fsync refusal ([01ddb43](https://github.com/Michael-Obele/portage/commit/01ddb43d9b4725939bc31968821c50d8db4e478a))
+* skip scanner deep chain on Windows ([47fc58a](https://github.com/Michael-Obele/portage/commit/47fc58a221441a0f4a81cb6fb2a12d2898e06a08))
+* use realistic status responsiveness bound ([e6c5252](https://github.com/Michael-Obele/portage/commit/e6c5252b1d7b4428518536b4d01dc2e3dc47eab3))
+
 ## [0.1.26](https://github.com/Michael-Obele/portage/compare/v0.1.25...v0.1.26) (2026-12-03)
 
 
