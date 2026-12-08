@@ -1077,6 +1077,136 @@ describe("trash.empty — the one permanent delete", () => {
     }
   });
 
+  test("forgetting a missing record empties only when a copy survives at the original path", async () => {
+    const drive = await makeTempDrive("portage-serve-trash-forget-");
+    try {
+      const day = join(trashOf(drive.root), "2026-11-08");
+      await mkdir(day, { recursive: true });
+      await Bun.write(join(day, "a.mkv"), new Uint8Array(100).fill(0x41));
+      await Bun.write(join(drive.root, "a.mkv"), new Uint8Array(100).fill(0x41));
+
+      const c = collector();
+      const ctx = createContext({
+        frames: connect(c.sink),
+        pending: fixtureRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+      });
+      await dispatch(cmd("u1", "trash.status", {}), ctx);
+      await dispatch(
+        cmd("u2", "trash.empty", {
+          trashId: "scan-fixed",
+          confirm: "scan-fixed",
+          forgetUnrecorded: true,
+        }),
+        ctx,
+      );
+
+      const data = answerFor(c.frames(), "u2").data as {
+        removedDays: number;
+        bytesFreed: number;
+        refused: Array<{ reason: string }>;
+      };
+      expect(data.removedDays).toBe(1);
+      expect(data.bytesFreed).toBe(100);
+      expect(data.refused).toEqual([]);
+      expect(await Bun.file(join(day, "a.mkv")).exists()).toBe(false);
+      expect(await Bun.file(join(drive.root, "a.mkv")).exists()).toBe(true);
+    } finally {
+      await rm(drive.root, { recursive: true, force: true });
+    }
+  });
+
+  test("forgetting a missing record still refuses when no copy survives", async () => {
+    const drive = await makeTempDrive("portage-serve-trash-forget-none-");
+    try {
+      const day = join(trashOf(drive.root), "2026-11-08");
+      await mkdir(day, { recursive: true });
+      await Bun.write(join(day, "a.mkv"), new Uint8Array(100).fill(0x41));
+
+      const c = collector();
+      const ctx = createContext({
+        frames: connect(c.sink),
+        pending: fixtureRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+      });
+      await dispatch(cmd("u1", "trash.status", {}), ctx);
+      await dispatch(
+        cmd("u2", "trash.empty", {
+          trashId: "scan-fixed",
+          confirm: "scan-fixed",
+          forgetUnrecorded: true,
+        }),
+        ctx,
+      );
+
+      const data = answerFor(c.frames(), "u2").data as {
+        removedDays: number;
+        refused: Array<{ reason: string }>;
+      };
+      expect(data.removedDays).toBe(0);
+      expect(data.refused[0]?.reason).toContain("no surviving copy at its original path");
+      expect(await Bun.file(join(day, "a.mkv")).exists()).toBe(true);
+    } finally {
+      await rm(drive.root, { recursive: true, force: true });
+    }
+  });
+
+  test("persisted move records load on trash.status and carry an empty", async () => {
+    const drive = await makeTempDrive("portage-serve-trash-persisted-");
+    try {
+      const day = join(trashOf(drive.root), "2026-11-08");
+      await mkdir(day, { recursive: true });
+      const moved = join(day, "a.mkv");
+      await Bun.write(moved, new Uint8Array(100).fill(0x41));
+      const keeper = join(drive.root, "keeper.mkv");
+      await Bun.write(keeper, new Uint8Array(16).fill(0x42));
+      await Bun.write(
+        join(drive.root, ".portage", "trash-moves.json"),
+        JSON.stringify([
+          {
+            key: "r-persisted",
+            from: join(drive.root, "a.mkv"),
+            to: moved,
+            relative: "a.mkv",
+            name: "a.mkv",
+            size: 100,
+            root: drive.root,
+            sourceRoot: drive.root,
+            day: "2026-11-08",
+            at: 1_700_000_000,
+            survivors: [{ path: keeper, size: 16, mtime: null }],
+          },
+        ]),
+      );
+
+      const c = collector();
+      const ctx = createContext({
+        frames: connect(c.sink),
+        pending: fixtureRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+      });
+      await dispatch(cmd("u1", "trash.status", {}), ctx);
+      const trashFrame = c.frames().find((frame) => frame.type === "trash");
+      expect((trashFrame as { moves?: unknown[] }).moves).toHaveLength(1);
+
+      await dispatch(
+        cmd("u2", "trash.empty", { trashId: "scan-fixed", confirm: "scan-fixed" }),
+        ctx,
+      );
+      const data = answerFor(c.frames(), "u2").data as { removedDays: number };
+      expect(data.removedDays).toBe(1);
+      expect(await Bun.file(moved).exists()).toBe(false);
+    } finally {
+      await rm(drive.root, { recursive: true, force: true });
+    }
+  });
+
   test("a re-asked sheet refreshes its count and the second confirm refuses an unproven file", async () => {
     const drive = await makeTempDrive("portage-serve-trash-refresh-");
     try {

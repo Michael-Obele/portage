@@ -232,13 +232,15 @@ of rows.
 Destructive moves use a typed confirmation. Grouping uses engine-issued ids and
 the selection holds engine-issued keys, not paths. The engine re-stats each
 source immediately before a move, refuses a file whose size changed since the
-report, and carries survivor proof with the in-memory move record. Undo puts
-files back from that move list, capped at 200 and held in memory for one engine
-run. `trash.empty` deletes
-nothing unless every trashed entry has an in-memory move record with a live
+report, and carries survivor proof with the move record. Undo puts
+files back from that move list, capped at 200 and persisted beside the trash
+(`<destRoot>/.portage/trash-moves.json`), so a restart keeps it. `trash.empty`
+deletes
+nothing unless every trashed entry has a move record with a live
 surviving copy on disk, and it refuses the whole request rather than deleting
-part of it. After a restart, or past the 200-move cap, older trash is refused;
-empty it by hand from `<destRoot>/.portage/trash/<date>/`. Trash byte totals
+part of it. Files past the 200-move cap, or moved before records persisted,
+can still be emptied through the sheet's forget option, which deletes them
+only when a same-size copy sits at the original path. Trash byte totals
 include hidden files and exclude symlink targets. An unreadable trash shows its
 reason and no total.
 

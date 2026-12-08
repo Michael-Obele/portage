@@ -194,11 +194,13 @@ structural (a trap, a scope change, a release outcome), write it back.
   `applySelection` and `trash.restore` use it as the source boundary (§6 rule 6).
   Trash, keep checks and survivor checks stay under `dest_root`. A second drive
   still refuses.
-- **Undo is in memory, for one engine run.** `trash.restore` puts a moved file
-  back from the engine's own move list (`src/serve/moves.ts`, capped at 200).
-  Restart the engine and the list is gone, though the files are still in
-  `.portage/trash/<day>/` for a manual move back. `trash.empty` forgets only the
-  moves whose bytes it really deleted.
+- **Undo records persist capped at 200.** `trash.restore` puts a moved file
+  back from the engine's move list (`src/serve/moves.ts`), which also persists
+  to `<dest_root>/.portage/trash-moves.json`, so a restart keeps it.
+  `trash.empty` forgets only the moves whose bytes it really deleted. Files
+  past the cap, or moved before persistence existed, have no record:
+  `trash.empty` with `forgetUnrecorded` deletes them only when a same-size
+  copy still sits at the original path.
 - **A huge report must be paged.** 5,262 groups / 15,848 rows froze WebKitGTK; the
   Duplicates screen renders 50 groups at a time and 40 rows per group.
 - The scan's walk phase reports no progress beyond "walking <root>".

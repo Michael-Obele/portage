@@ -4,6 +4,7 @@
  * A handler returns its answer's `data` or throws; `describeError` turns a throw
  * into a sentence plus a fix.
  */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as v from "valibot";
@@ -104,6 +105,8 @@ export interface ServeContext {
   scans: DupeScanController;
   /** What this engine moved to the trash, so a move can be undone. */
   moves: MoveRegister;
+  /** Roots whose persisted move records this process has already read. */
+  movesLoaded: Set<string>;
   /** One transfer at a time across pull and send (D21). */
   lock: TransferLock;
   /** Planned and running sends, keyed by send id. */
@@ -156,6 +159,7 @@ export function createContext(init: ContextInit): ServeContext {
     runs: init.runs ?? new RunController(init.frames),
     scans: init.scans ?? new DupeScanController(),
     moves: init.moves ?? new MoveRegister(),
+    movesLoaded: new Set<string>(),
     lock: init.lock ?? new TransferLock(),
     sends:
       init.sends ??
@@ -452,6 +456,76 @@ function idOfLine(raw: string): string {
   return "?";
 }
 
+/** Where one drive's move records persist, beside the trash it describes. */
+function movesPathFor(destRoot: string): string {
+  return join(destRoot, STATE_DIR, "trash-moves.json");
+}
+
+function asMoveRecord(value: unknown): MoveRecord | null {
+  if (typeof value !== "object" || value === null) return null;
+  const row = value as Record<string, unknown>;
+  const text = (key: string): string | null =>
+    typeof row[key] === "string" && row[key] !== "" ? (row[key] as string) : null;
+  const key = text("key");
+  const from = text("from");
+  const to = text("to");
+  const relative = text("relative");
+  const name = text("name");
+  const root = text("root");
+  const sourceRoot = text("sourceRoot");
+  const day = text("day");
+  if (!key || !from || !to || !relative || !name || !root || !sourceRoot || !day) return null;
+  if (typeof row["size"] !== "number" || typeof row["at"] !== "number") return null;
+  const survivors = (Array.isArray(row["survivors"]) ? row["survivors"] : []).filter(
+    (entry): entry is { path: string; size: number; mtime: number | null } =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { path?: unknown }).path === "string" &&
+      typeof (entry as { size?: unknown }).size === "number",
+  );
+  return {
+    key, from, to, relative, name, root, sourceRoot, day,
+    size: row["size"] as number,
+    at: row["at"] as number,
+    ...(survivors.length > 0 ? { survivors } : {}),
+  };
+}
+
+/** Read a drive's persisted records once per process; a bad file reads as none. */
+function loadPersistedMoves(ctx: ServeContext, destRoot: string): void {
+  if (ctx.movesLoaded.has(destRoot)) return;
+  ctx.movesLoaded.add(destRoot);
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(movesPathFor(destRoot), "utf8"));
+    if (!Array.isArray(parsed)) return;
+    const trash = trashRootFor(destRoot);
+    const records = parsed
+      .map(asMoveRecord)
+      .filter(
+        (record): record is MoveRecord =>
+          record !== null &&
+          record.root === destRoot &&
+          resolveInside(trash, record.to) !== null,
+      );
+    ctx.moves.load(records);
+  } catch {
+    /* No sidecar yet, or an unreadable one: the register starts empty. */
+  }
+}
+
+/** Best-effort: the in-memory register still works if the drive refuses this. */
+function persistMoves(ctx: ServeContext, destRoot: string): void {
+  try {
+    const path = movesPathFor(destRoot);
+    mkdirSync(dirname(path), { recursive: true });
+    const records = ctx.moves.snapshot().filter((record) => record.root === destRoot);
+    writeFileSync(`${path}.tmp`, JSON.stringify(records));
+    renameSync(`${path}.tmp`, path);
+  } catch {
+    /* The forget path in `trash.empty` remains for records this loses. */
+  }
+}
+
 /**
  * Re-read every file a target would delete, not just the ones with a move row.
  * A survivor outside the drive that proved the move is no proof at all.
@@ -460,6 +534,7 @@ async function unsafeTrashTarget(
   destRoot: string,
   targets: readonly string[],
   records: readonly MoveRecord[],
+  forgetUnrecorded = false,
 ): Promise<TrashRefusal | null> {
   const trash = trashRootFor(destRoot);
   const currentBoundary = await driveRootFor(destRoot);
@@ -485,9 +560,32 @@ async function unsafeTrashTarget(
           resolveInside(trash, candidate.to) !== null,
       );
       if (record === undefined) {
+        if (!forgetUnrecorded) {
+          return {
+            path: target,
+            reason: `no verified move record for ${entry.relative}; nothing was deleted`,
+          };
+        }
+        // The record is gone (a restart, an older build, the cap). Forgetting
+        // it is allowed only when the original path still holds a same-size
+        // copy, checked on disk now — the trash copy is not the last one then.
+        if (entry.relative === "") {
+          return {
+            path: target,
+            reason:
+              "no verified move record for a loose file, and a loose file has no original path to check; nothing was deleted",
+          };
+        }
+        const candidate = join(currentBoundary, entry.relative);
+        const seen =
+          resolveInside(trash, candidate) === null &&
+          resolveInside(currentBoundary, candidate) !== null
+            ? await statRegularDrive(currentBoundary, candidate)
+            : null;
+        if (seen !== null && seen.kind === "ok" && seen.size === entry.size) continue;
         return {
           path: target,
-          reason: `no verified move record for ${entry.relative}; nothing was deleted`,
+          reason: `no verified move record for ${entry.relative} and no surviving copy at its original path; nothing was deleted`,
         };
       }
       const boundary = record.sourceRoot;
@@ -1123,6 +1221,7 @@ const handlerTable = {
           ...(moved.survivors ? { survivors: moved.survivors } : {}),
         });
       }
+      persistMoves(ctx, entry.destRoot);
     }
     ctx.frames.notice(
       result.refused.length > 0 ? "warn" : "info",
@@ -1274,6 +1373,7 @@ const handlerTable = {
   "trash.status": async (_args: unknown, ctx: ServeContext) => {
     const resolved = await ctx.resolveConfig();
     const destRoot = requireDestRoot(resolved.config);
+    loadPersistedMoves(ctx, destRoot);
     const status = await readTrash(destRoot);
 
     const entry = ctx.pending.insert({
@@ -1451,6 +1551,7 @@ const handlerTable = {
       entry.destRoot,
       targets,
       ctx.moves.snapshot(),
+      args.forgetUnrecorded === true,
     );
     if (unsafe !== null) {
       ctx.frames.notice(
@@ -1475,6 +1576,7 @@ const handlerTable = {
     for (const record of ctx.moves.snapshot()) {
       if ((await statSafe(record.to)) === null) ctx.moves.forget(record.key);
     }
+    persistMoves(ctx, entry.destRoot);
     // Already deleted: an unanswered read here is reported as unknown.
     const afterRead = await readFreeSpace(ctx, entry.destRoot);
     const after = afterRead.ok ? afterRead.space : null;
@@ -1513,6 +1615,7 @@ const handlerTable = {
   ) => {
     const resolved = await ctx.resolveConfig();
     const destRoot = requireDestRoot(resolved.config);
+    loadPersistedMoves(ctx, destRoot);
     const sourceRoot = await driveRootFor(destRoot);
 
     // ANY unknown key refuses the WHOLE call, exactly like dupes.apply: a list
@@ -1527,7 +1630,7 @@ const handlerTable = {
     if (unknown.length > 0) {
       throw preconditionError(
         `refused: ${unknown.length} key(s) are not in this engine's move list`,
-        "the list lives for one engine run — reload the trash panel and restore from there; nothing was moved",
+        "reload the trash panel and restore from there; nothing was moved",
       );
     }
 
@@ -1601,6 +1704,7 @@ const handlerTable = {
 
     // Files came back onto the drive, so a cached walk is out of date.
     if (restored.length > 0) ctx.scans.invalidate();
+    if (restored.length > 0) persistMoves(ctx, destRoot);
     ctx.frames.notice(
       refused.length > 0 ? "warn" : "info",
       `restored ${restored.length} file(s) from the trash; ${refused.length} refused`,

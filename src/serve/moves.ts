@@ -1,8 +1,8 @@
 /**
  * The moves this engine made into the trash, so they can be put back.
  *
- * Keys, never paths: the renderer names `r7` and the engine resolves it. In
- * memory and capped; the files stay in `.portage/trash/<day>/` for manual undo.
+ * Keys, never paths: the renderer names `r7` and the engine resolves it. Capped
+ * in memory; records also persist beside the trash, so a restart keeps them.
  */
 
 import type { SurvivorEvidence } from "#lib/dedupe/types.ts";
@@ -112,6 +112,17 @@ export class MoveRegister {
 
   snapshot(): readonly MoveRecord[] {
     return [...this.records];
+  }
+
+  /** Merge records read back from disk, newest first, capped like `add`. */
+  load(records: readonly MoveRecord[]): void {
+    const seen = new Set(this.records.map((record) => record.key));
+    for (const record of records) {
+      if (seen.has(record.key)) continue;
+      seen.add(record.key);
+      this.records.push(record);
+    }
+    this.records.length = Math.min(this.records.length, this.cap);
   }
 
   get(key: string): MoveRecord | null {

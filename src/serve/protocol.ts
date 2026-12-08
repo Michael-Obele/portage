@@ -218,6 +218,11 @@ export const ArgsSchemas = {
     days: v.optional(v.array(v.string())),
     /** Include files sitting directly in the trash root, outside any day. */
     loose: v.optional(v.boolean(), false),
+    /**
+     * Delete files whose move record is gone (a restart, an older build, the
+     * register cap) when a same-size copy still sits at the original path.
+     */
+    forgetUnrecorded: v.optional(v.boolean(), false),
     confirm: v.optional(v.string()),
   }),
 
