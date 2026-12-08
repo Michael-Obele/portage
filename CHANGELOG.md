@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.30](https://github.com/Michael-Obele/portage/compare/v0.1.29...v0.1.30) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ci:** accept a platform input on manual desktop builds ([3235ae4](https://github.com/Michael-Obele/portage/commit/3235ae430af9ffe84dd4d62105d7fc408010f9d5))
+* **ci:** give each platform its own release concurrency group ([270eb9a](https://github.com/Michael-Obele/portage/commit/270eb9a206ca82130e5bce65753d8c2a637e7251))
+* **desktop:** offer forgetting missing move records ([0699c15](https://github.com/Michael-Obele/portage/commit/0699c156f956b2a6414187e612c6d644a0c133dc))
+* **engine:** persist move records, forget gone ones safely ([d84ab3a](https://github.com/Michael-Obele/portage/commit/d84ab3aa44f7bd9a65556b1d635f1b7864c555df))
+
 ## [0.1.29](https://github.com/Michael-Obele/portage/compare/v0.1.28...v0.1.29) (2026-12-08)
 
 
