@@ -29,7 +29,9 @@ on:
         default: ""
 
 concurrency:
-  group: release-desktop-${{ github.ref }}
+  # Per platform: the Linux and Windows calls of one release run in the same
+  # ref, and a shared group would let each cancel the other.
+  group: release-desktop-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
