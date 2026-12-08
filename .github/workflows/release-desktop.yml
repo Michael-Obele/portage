@@ -20,6 +20,12 @@ on:
       - "bun.lock"
       - ".github/workflows/release-desktop.yml"
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Empty for every platform, or linux / windows for one"
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       only:
