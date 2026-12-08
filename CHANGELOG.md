@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.28](https://github.com/Michael-Obele/portage/compare/v0.1.27...v0.1.28) (2026-12-08)
+
+
+### Features
+
+* **desktop:** expose readings, defaults and engine knobs in Settings ([57c710c](https://github.com/Michael-Obele/portage/commit/57c710cebc54e0701e271f8f61b04cc03f2339c8))
+
+
+### Bug Fixes
+
+* **desktop:** re-read expired trash, scan and purge readings ([0d44977](https://github.com/Michael-Obele/portage/commit/0d44977d456c122de1bd04ec9277c331499864e1))
+* **engine:** build expiry messages from the pending TTL ([a869d60](https://github.com/Michael-Obele/portage/commit/a869d6094c9ef8d0bf5a71f354a7470fa1848b70))
+
 ## [0.1.27](https://github.com/Michael-Obele/portage/compare/v0.1.26...v0.1.27) (2026-12-06)
 
 
