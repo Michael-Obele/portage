@@ -353,13 +353,18 @@ export function emptyFailureBand(refused: unknown): Band {
 		const reason = (entry as Record<string, unknown>)['reason'];
 		return typeof reason === 'string' && reason.trim() !== '' ? [reason] : [];
 	});
+	// A missing move record has a different way back than any other refusal:
+	// re-reading cannot invent one, forgetting (with a survivor check) can.
+	const recovery = reasons.some((reason) => reason.includes('no verified move record'))
+		? ('forget' as const)
+		: ('trash' as const);
 	if (reasons.length === 0) {
 		return {
 			what: 'The empty was refused.',
 			means: 'The engine gave no reason, so nothing can be claimed about what happened.',
 			todo: 'Run trash.status again before trying.',
 			code: null,
-			recovery: 'trash'
+			recovery
 		};
 	}
 	return {
@@ -370,7 +375,7 @@ export function emptyFailureBand(refused: unknown): Band {
 				: 'The refused target stayed in the trash and still takes space.',
 		todo: 'Fix the reason above, then run trash.status again.',
 		code: null,
-		recovery: 'trash'
+		recovery
 	};
 }
 

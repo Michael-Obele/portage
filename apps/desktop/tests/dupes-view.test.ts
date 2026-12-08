@@ -575,6 +575,13 @@ describe('empty failure copy', () => {
 		expect(band.recovery).toBe('trash');
 	});
 
+	test('a missing move record offers the forget way back, not a re-read', () => {
+		const band = emptyFailureBand([
+			{ path: 'a', reason: 'no verified move record for a.mkv; nothing was deleted' }
+		]);
+		expect(band.recovery).toBe('forget');
+	});
+
 	test('no readable reason is not turned into one', () => {
 		const band = emptyFailureBand([]);
 		expect(band.means).toContain('no reason');

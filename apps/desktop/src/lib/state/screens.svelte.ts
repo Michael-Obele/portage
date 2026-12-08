@@ -120,6 +120,8 @@ export class DupesScreen {
 	 */
 	emptyDays = $state<string[] | null>(null);
 	emptyLoose = $state(false);
+	/** Whether the open empty-sheet may forget records that are gone. */
+	emptyForget = $state(false);
 	/** When the report in hand arrived. What "scanned 4 min ago" is read from. */
 	scannedAt = $state<Date | null>(null);
 

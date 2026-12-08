@@ -353,6 +353,8 @@ export interface CommandArgs {
 		days?: string[] | undefined;
 		/** Include files loose in the trash root. */
 		loose?: boolean | undefined;
+		/** Delete files whose move record is gone, when a copy survives at the original path. */
+		forgetUnrecorded?: boolean | undefined;
 		confirm?: string | undefined;
 	};
 	/** Put moved files back where they came from. Keys, never paths. */

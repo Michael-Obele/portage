@@ -639,7 +639,7 @@
 	 * No `confirm`, so the engine answers with the sheet. The scope is remembered for
 	 * the confirm: one that forgot it would empty everything.
 	 */
-	async function requestEmpty(days?: string[], loose = false): Promise<void> {
+	async function requestEmpty(days?: string[], loose = false, forget = false): Promise<void> {
 		const current = trash;
 		if (current === null || emptying || trashBusy) return;
 		if (await rereadExpiredTrash()) return;
@@ -648,8 +648,16 @@
 		screen.pendingConfirm = null;
 		screen.emptyDays = days === undefined ? null : days;
 		screen.emptyLoose = loose;
+		screen.emptyForget = forget;
 		try {
-			const scope = days === undefined ? {} : { days, ...(loose ? { loose: true } : {}) };
+			const scope =
+				days === undefined
+					? { ...(forget ? { forgetUnrecorded: true } : {}) }
+					: {
+							days,
+							...(loose ? { loose: true } : {}),
+							...(forget ? { forgetUnrecorded: true } : {})
+						};
 			await app.port.send('trash.empty', { trashId: current.trashId, ...scope });
 		} catch (error) {
 			screen.failure = { ...failureBand(error, 'dupes'), recovery: 'trash' };
@@ -676,8 +684,12 @@
 			// Scope was captured when the sheet was SHOWN; confirming never widens it.
 			const scope =
 				screen.emptyDays === null
-					? {}
-					: { days: screen.emptyDays, ...(screen.emptyLoose ? { loose: true } : {}) };
+					? { ...(screen.emptyForget ? { forgetUnrecorded: true } : {}) }
+					: {
+							days: screen.emptyDays,
+							...(screen.emptyLoose ? { loose: true } : {}),
+							...(screen.emptyForget ? { forgetUnrecorded: true } : {})
+						};
 			const answer = await app.port.send('trash.empty', {
 				trashId: current.trashId,
 				...scope,
@@ -690,8 +702,13 @@
 
 			screen.sheetOpen = false;
 			screen.pendingConfirm = null;
-			screen.emptyDays = null;
-			screen.emptyLoose = false;
+			// A refusal keeps the scope: the forget-records way back re-asks for
+			// exactly the folders this sheet described.
+			if (failed === 0) {
+				screen.emptyDays = null;
+				screen.emptyLoose = false;
+				screen.emptyForget = false;
+			}
 			// The reading described folders that no longer exist.
 			screen.clearTrash();
 			await refreshTrash();
@@ -1012,7 +1029,23 @@
 	{#if band}
 		<ErrorBand what={band.what} means={band.means} todo={band.todo} code={band.code}>
 			{#snippet actions()}
-				{#if band.recovery === 'trash'}
+				{#if band.recovery === 'forget'}
+					<Button
+						class={CONTROL}
+						size="sm"
+						variant="outline"
+						disabled={trashBusy || emptying}
+						title="Empty again; files whose move record is gone are deleted only when a same-size copy still sits at their original path"
+						onclick={() =>
+							void requestEmpty(
+								screen.emptyDays ?? undefined,
+								screen.emptyLoose,
+								true
+							)}
+					>
+						Empty, forgetting missing records
+					</Button>
+				{:else if band.recovery === 'trash'}
 					<Button
 						class={CONTROL}
 						size="sm"
