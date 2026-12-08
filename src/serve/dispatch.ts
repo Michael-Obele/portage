@@ -72,7 +72,7 @@ import {
   refuseMountPath,
 } from "#lib/serve/browse.ts";
 import type { Frames } from "#lib/serve/frames.ts";
-import { PendingRegister } from "#lib/serve/pending.ts";
+import { PendingRegister, PENDING_TTL_MS } from "#lib/serve/pending.ts";
 import { RunController, type PullRunArgs } from "#lib/serve/run.ts";
 import { DupeScanController, rootsKeyOf } from "#lib/serve/scan.ts";
 import { MoveRegister, type MoveRecord } from "#lib/serve/moves.ts";
@@ -1029,7 +1029,7 @@ const handlerTable = {
     if (!entry || entry.kind !== "dupes" || !entry.report) {
       throw preconditionError(
         "that duplicate scan is not available any more",
-        "run dupes.scan again — a scan expires after 10 minutes, and a key from a scan nobody is looking at must never move a file",
+        `run dupes.scan again — a scan expires after ${PENDING_TTL_MS / 60_000} minutes, and a key from a scan nobody is looking at must never move a file`,
       );
     }
 
@@ -1204,7 +1204,7 @@ const handlerTable = {
     if (!entry || entry.kind !== "purge" || !entry.plan) {
       throw preconditionError(
         "that purge plan is not available any more",
-        "run purge.plan again — a plan expires after 10 minutes, and a key from a plan nobody is looking at must never delete a file",
+        `run purge.plan again — a plan expires after ${PENDING_TTL_MS / 60_000} minutes, and a key from a plan nobody is looking at must never delete a file`,
       );
     }
 
@@ -1330,7 +1330,7 @@ const handlerTable = {
     if (!entry || entry.kind !== "trash") {
       throw preconditionError(
         "that trash reading is not available any more",
-        "run trash.status again — a reading expires after 10 minutes, and folders listed before a delete must not be deleted after one",
+        `run trash.status again — a reading expires after ${PENDING_TTL_MS / 60_000} minutes, and folders listed before a delete must not be deleted after one`,
       );
     }
 
