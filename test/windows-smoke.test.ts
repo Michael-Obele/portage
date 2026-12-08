@@ -48,11 +48,16 @@ describe("Windows install smoke", () => {
     }
   });
 
-  windowsOnly("the live drive is listed by the volume probe", async () => {
-    const volumes = await listVolumes(realSpawn, {
-      platform: "win32",
-      isPortageDrive: async () => false,
-    });
-    expect(volumes.some((v) => v.mountPoint.toLowerCase() === "c:\\")).toBe(true);
-  });
+  windowsOnly(
+    "the live drive is listed by the volume probe",
+    async () => {
+      const volumes = await listVolumes(realSpawn, {
+        platform: "win32",
+        isPortageDrive: async () => false,
+      });
+      expect(volumes.some((v) => v.mountPoint.toLowerCase() === "c:\\")).toBe(true);
+    },
+    // A cold PowerShell start on a fresh runner outlasts bun's 5 s default.
+    30_000,
+  );
 });
