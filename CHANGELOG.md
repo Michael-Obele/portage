@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.29](https://github.com/Michael-Obele/portage/compare/v0.1.28...v0.1.29) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ci:** publish Linux and Windows releases independently ([88c9f5d](https://github.com/Michael-Obele/portage/commit/88c9f5d402fc7837b26ef73a1fd01d06113d7b1c))
+
 ## [0.1.28](https://github.com/Michael-Obele/portage/compare/v0.1.27...v0.1.28) (2026-12-08)
 
 
