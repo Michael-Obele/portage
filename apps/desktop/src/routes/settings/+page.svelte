@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings, first pass: where adb is, and how big the UI is.
+	 * Settings: where adb is, how the window looks, and what the screens remember.
 	 * A desktop launch never reads a shell's rc file, so an SDK under `$HOME` is
 	 * invisible to the engine unless named here. The other config groups live in
 	 * `screens.md`; the engine already exposes every key.
@@ -17,12 +17,21 @@
 	import { cn } from '#lib/utils.ts';
 	import {
 		APPLIES_NEXT,
+		DELETE_SOURCE_CHOICES,
+		DOCTOR_FILTER_CHOICES,
+		DUPE_LEVEL_CHOICES,
+		DUPE_MODE_CHOICES,
+		DUPE_SCOPE_CHOICES,
+		isForwardPort,
 		isHeadroom,
 		isQuietSeconds,
+		isResumeThreshold,
 		JOBS_CHOICES,
 		RATE_UNIT_CHOICES,
 		TRANSPORT_CHOICES
 	} from './settings-fields.ts';
+	import { emptyFilters } from '#lib/components/app/plan-filters.ts';
+	import { formatBytes, plural } from '#lib/util/format.ts';
 
 	const JOBS_DEFAULT = 3;
 
@@ -33,9 +42,54 @@
 	const headroomValue = $derived(app.config?.space_headroom ?? 0.02);
 	const quietValue = $derived(app.config?.quiet_seconds ?? 120);
 	const transportValue = $derived(app.config?.transport ?? 'auto');
+	const deleteSourceValue = $derived(app.config?.delete_source ?? 'after-verify');
+	const resumeValue = $derived(app.config?.resume_threshold ?? 0.76);
+	const forwardPortValue = $derived(app.config?.forward_port ?? 8022);
+
+	/** The other screens' own stores, for the defaults section below. */
+	const dupesScreen = screens.dupes;
+	const purgeScreen = screens.purge;
+	const doctorScreen = screens.doctor;
+	const planScreen = screens.plan;
+
+	let reReadingTrash = $state(false);
+
+	/** Throw the cached trash reading away and read the drive again. */
+	async function rereadTrash(): Promise<void> {
+		reReadingTrash = true;
+		dupesScreen.clearTrash();
+		dupesScreen.trashError = null;
+		try {
+			const answer = await app.port.send('trash.status', {});
+			const record: Record<string, unknown> = { ...answer };
+			const files = typeof record['totalFiles'] === 'number' ? record['totalFiles'] : 0;
+			const bytes = typeof record['totalBytes'] === 'number' ? record['totalBytes'] : 0;
+			app.pushNotice(
+				'info',
+				`Trash re-read: ${plural(files, 'file')} · ${formatBytes(bytes)} waiting to be freed.`
+			);
+		} catch (error) {
+			app.pushNotice(
+				'warn',
+				error instanceof Error && error.message !== ''
+					? error.message
+					: 'The trash could not be read.'
+			);
+		} finally {
+			reReadingTrash = false;
+		}
+	}
 
 	async function setField(
-		key: 'jobs' | 'verify' | 'transport' | 'space_headroom' | 'quiet_seconds',
+		key:
+			| 'jobs'
+			| 'verify'
+			| 'transport'
+			| 'delete_source'
+			| 'space_headroom'
+			| 'quiet_seconds'
+			| 'resume_threshold'
+			| 'forward_port',
 		next: unknown
 	): Promise<void> {
 		fieldSaving = true;
@@ -51,7 +105,7 @@
 
 	/** A typed value is refused here, not passed to the engine for a confusing error. */
 	async function setBounded(
-		key: 'space_headroom' | 'quiet_seconds',
+		key: 'space_headroom' | 'quiet_seconds' | 'resume_threshold' | 'forward_port',
 		raw: string,
 		valid: (value: unknown) => boolean,
 		range: string
@@ -368,6 +422,29 @@
 			</p>
 		</div>
 
+		<div class="flex flex-col gap-1.5">
+			<span id="delete-source-label" class="text-label font-medium text-foreground"
+				>Phone copy after a pull</span
+			>
+			<div role="group" aria-labelledby="delete-source-label" class="flex flex-wrap gap-1">
+				{#each DELETE_SOURCE_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={deleteSourceValue === choice.value}
+						class={SEGMENT}
+						disabled={!canSave || fieldSaving}
+						onclick={() => void setField('delete_source', choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				{DELETE_SOURCE_CHOICES.find((c) => c.value === deleteSourceValue)?.note ?? ''} The default
+				is After verify.
+			</p>
+		</div>
+
 		{#if fieldError}
 			<p class="text-body text-state-failed" role="alert">{fieldError}</p>
 		{/if}
@@ -437,9 +514,240 @@
 			</p>
 		</div>
 
+		<div class="flex flex-col gap-1.5">
+			<Label
+				for="resume-threshold"
+				class="text-label font-medium tracking-normal text-foreground normal-case"
+			>
+				Resume threshold
+			</Label>
+			<Input
+				id="resume-threshold"
+				type="number"
+				min="0"
+				max="1"
+				step="0.01"
+				value={resumeValue}
+				class="h-8 w-32 rounded-control border border-input bg-background px-2 font-mono text-label tabular-nums"
+				disabled={!canSave || fieldSaving}
+				onchange={(event) =>
+					void setBounded(
+						'resume_threshold',
+						event.currentTarget.value,
+						isResumeThreshold,
+						'a fraction from 0 to 1'
+					)}
+			/>
+			<p class="text-caption text-muted-foreground" data-numeric>
+				How much of a file must already be on the drive before a pull resumes it instead of
+				starting again. 0 to 1; the default is 0.76.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<Label
+				for="forward-port"
+				class="text-label font-medium tracking-normal text-foreground normal-case"
+			>
+				Forward port
+			</Label>
+			<Input
+				id="forward-port"
+				type="number"
+				min="1024"
+				max="65535"
+				step="1"
+				value={forwardPortValue}
+				class="h-8 w-32 rounded-control border border-input bg-background px-2 font-mono text-label tabular-nums"
+				disabled={!canSave || fieldSaving}
+				onchange={(event) =>
+					void setBounded(
+						'forward_port',
+						event.currentTarget.value,
+						isForwardPort,
+						'a port number from 1024 to 65535'
+					)}
+			/>
+			<p class="text-caption text-muted-foreground" data-numeric>
+				The local port used to forward the phone connection for the rsync transport. 1024 to
+				65535; the default is 8022.
+			</p>
+		</div>
+
 		{#if fieldError}
 			<p class="text-body text-state-failed" role="alert">{fieldError}</p>
 		{/if}
+	</section>
+
+	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="readings">
+		<div class="flex flex-col gap-1">
+			<h2 id="readings" class="text-lead font-medium text-foreground">Readings & defaults</h2>
+			<p class={PROSE}>
+				What the screens remember between visits, and the one reading worth clearing by hand.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-label font-medium text-foreground">Trash reading</span>
+			<p class="text-caption text-muted-foreground">
+				The engine keeps a trash reading for 10 minutes, then refuses to empty from it. The
+				Duplicates screen re-reads on its own when one expires; this throws the cached copy away
+				and reads the drive now.
+			</p>
+			<div>
+				<Button
+					variant="outline"
+					class={CONTROL}
+					size="sm"
+					disabled={reReadingTrash ||
+						(app.connection !== 'connected' && app.connection !== 'mock')}
+					onclick={() => void rereadTrash()}
+				>
+					{reReadingTrash ? 'Re-reading' : 'Clear cached trash reading and re-read'}
+				</Button>
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="dupes-scope-label" class="text-label font-medium text-foreground"
+				>Duplicate scan scope</span
+			>
+			<div role="group" aria-labelledby="dupes-scope-label" class="flex flex-wrap gap-1">
+				{#each DUPE_SCOPE_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={dupesScreen.scope === choice.value}
+						class={SEGMENT}
+						onclick={() => dupesScreen.setScope(choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="dupes-mode-label" class="text-label font-medium text-foreground"
+				>Duplicate scan compares</span
+			>
+			<div role="group" aria-labelledby="dupes-mode-label" class="flex flex-wrap gap-1">
+				{#each DUPE_MODE_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={dupesScreen.mode === choice.value}
+						class={SEGMENT}
+						onclick={() => dupesScreen.setMode(choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				{DUPE_MODE_CHOICES.find((c) => c.value === dupesScreen.mode)?.note ?? ''}
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="dupes-level-label" class="text-label font-medium text-foreground"
+				>Name similarity</span
+			>
+			<div role="group" aria-labelledby="dupes-level-label" class="flex flex-wrap gap-1">
+				{#each DUPE_LEVEL_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={dupesScreen.level === choice.value}
+						class={SEGMENT}
+						onclick={() => dupesScreen.setLevel(choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+			<p class="text-caption text-muted-foreground">
+				Changing the scope, comparison or name bar throws away the report on screen, because it
+				answers a different question.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-label font-medium text-foreground">Scan folders</span>
+			<p class="text-caption text-muted-foreground">
+				{plural(dupesScreen.folders.length, 'folder')} remembered from the Duplicates screen.
+			</p>
+			<div>
+				<Button
+					variant="outline"
+					class={CONTROL}
+					size="sm"
+					disabled={dupesScreen.folders.length === 0}
+					onclick={() => {
+						dupesScreen.setFolders([]);
+						app.pushNotice('info', 'The remembered scan folders were cleared.');
+					}}
+				>
+					Clear remembered scan folders
+				</Button>
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<div class="flex items-center gap-3">
+				<Switch
+					id="purge-reread"
+					checked={purgeScreen.reRead}
+					onCheckedChange={(next) => purgeScreen.setReRead(next)}
+				/>
+				<Label
+					for="purge-reread"
+					class="text-label font-medium tracking-normal text-foreground normal-case"
+				>
+					Purge re-reads both ends
+				</Label>
+			</div>
+			<p class="text-caption text-muted-foreground">
+				By default Purge trusts the check recorded when each file was copied. Turn this on to
+				re-read both copies before anything is offered for deletion. Slower, stronger.
+			</p>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span id="doctor-filter-label" class="text-label font-medium text-foreground"
+				>Doctor shows</span
+			>
+			<div role="group" aria-labelledby="doctor-filter-label" class="flex flex-wrap gap-1">
+				{#each DOCTOR_FILTER_CHOICES as choice (choice.value)}
+					<button
+						type="button"
+						aria-pressed={doctorScreen.filter === choice.value}
+						class={SEGMENT}
+						onclick={() => doctorScreen.setFilter(choice.value)}
+					>
+						{choice.label}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<span class="text-label font-medium text-foreground">Plan filters</span>
+			<p class="text-caption text-muted-foreground">
+				Device, search text and age remembered from the Plan screen.
+			</p>
+			<div>
+				<Button
+					variant="outline"
+					class={CONTROL}
+					size="sm"
+					onclick={() => {
+						planScreen.setFilters(emptyFilters());
+						planScreen.showDraft = '';
+						app.pushNotice('info', 'Plan filters reset.');
+					}}
+				>
+					Reset Plan filters
+				</Button>
+			</div>
+		</div>
 	</section>
 
 	<section class={cn(SURFACE, 'flex flex-col gap-3 p-4')} aria-labelledby="appearance">

@@ -6,11 +6,14 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	APPLIES_NEXT,
+	DELETE_SOURCE_CHOICES,
 	JOBS_CHOICES,
 	TRANSPORT_CHOICES,
+	isForwardPort,
 	isHeadroom,
 	isJobs,
-	isQuietSeconds
+	isQuietSeconds,
+	isResumeThreshold
 } from '#lib/../routes/settings/settings-fields.ts';
 
 describe('jobs control', () => {
@@ -46,12 +49,41 @@ describe('bounded number controls', () => {
 		expect(isQuietSeconds(1.5)).toBe(false);
 		expect(isQuietSeconds('120')).toBe(false);
 	});
+
+	test('isResumeThreshold accepts only 0 to 1', () => {
+		expect(isResumeThreshold(0)).toBe(true);
+		expect(isResumeThreshold(0.76)).toBe(true);
+		expect(isResumeThreshold(1)).toBe(true);
+		expect(isResumeThreshold(-0.01)).toBe(false);
+		expect(isResumeThreshold(1.01)).toBe(false);
+		expect(isResumeThreshold('0.76')).toBe(false);
+	});
+
+	test('isForwardPort accepts only ports 1024 to 65535', () => {
+		expect(isForwardPort(1024)).toBe(true);
+		expect(isForwardPort(8022)).toBe(true);
+		expect(isForwardPort(65535)).toBe(true);
+		expect(isForwardPort(1023)).toBe(false);
+		expect(isForwardPort(65536)).toBe(false);
+		expect(isForwardPort(8022.5)).toBe(false);
+	});
 });
 
 describe('transport control', () => {
 	test('transport offers the three schema picklist values', () => {
 		expect(TRANSPORT_CHOICES.map((c) => c.value)).toEqual(['auto', 'adb', 'rsync']);
 		for (const choice of TRANSPORT_CHOICES) expect(choice.note.length).toBeGreaterThan(0);
+	});
+});
+
+describe('delete source control', () => {
+	test('offers the three schema picklist values', () => {
+		expect(DELETE_SOURCE_CHOICES.map((c) => c.value)).toEqual([
+			'after-verify',
+			'never',
+			'prompt'
+		]);
+		for (const choice of DELETE_SOURCE_CHOICES) expect(choice.note.length).toBeGreaterThan(0);
 	});
 });
 
