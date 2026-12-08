@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.31](https://github.com/Michael-Obele/portage/compare/v0.1.30...v0.1.31) (2026-12-08)
+
+
+### Tests
+
+* give the Windows volume probe a realistic timeout ([be5f5fd](https://github.com/Michael-Obele/portage/commit/be5f5fd0a9699c4c909fc63364f762ae2b755ca1))
+
 ## [0.1.30](https://github.com/Michael-Obele/portage/compare/v0.1.29...v0.1.30) (2026-12-08)
 
 
