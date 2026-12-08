@@ -105,6 +105,10 @@ export class DupesScreen {
 	 * so this is the space that becomes real when the trash is emptied.
 	 */
 	trash = $state.raw<TrashFrame | null>(null);
+	/** When that reading arrived. A reading expires in the engine after 10 minutes. */
+	trashReadAt = $state<Date | null>(null);
+	/** Why the last reading failed, or `null`. A failed read is not an empty trash. */
+	trashError = $state<string | null>(null);
 	trashBusy = $state(false);
 	emptying = $state(false);
 	/** A restore is in flight; the Undo rows are one at a time. */
@@ -176,6 +180,12 @@ export class DupesScreen {
 		this.selection = new Set();
 		this.staleSelection = false;
 		this.scannedAt = null;
+	}
+
+	/** Throw the cached trash reading away; the next `trash.status` replaces it. */
+	clearTrash(): void {
+		this.trash = null;
+		this.trashReadAt = null;
 	}
 }
 
@@ -409,6 +419,8 @@ export function routeFrame(frame: Frame, into: ReturnType<typeof buildScreens> =
 			// A `trash.empty` must echo back THIS frame's id, so the reading is
 			// captured whether or not the screen is mounted.
 			into.dupes.trash = frame;
+			into.dupes.trashReadAt = new Date();
+			into.dupes.trashError = null;
 			return;
 		}
 		case "doctor": {

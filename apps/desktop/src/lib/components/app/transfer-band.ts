@@ -14,6 +14,8 @@ export interface Band {
 	todo: string;
 	/** The engine's code, or `null`. Shown small, never alone. */
 	code: number | null;
+	/** Set when the way back is re-reading the trash, not scanning again. */
+	recovery?: 'trash';
 }
 
 interface FailureLike {

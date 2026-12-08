@@ -56,7 +56,7 @@
 	import { chooseFolders, revealPath } from '#lib/util/shell.ts';
 	import { formatBytes, formatNumber, plural, truncateFront } from '#lib/util/format.ts';
 	import { createNow } from '#lib/util/now.svelte.ts';
-	import { ageOf, dayAge } from '#lib/util/relative-time.ts';
+	import { ageOf, dayAge, readingExpired } from '#lib/util/relative-time.ts';
 
 	/**
 	 * In a module store (see `lib/state/screens.svelte.ts`): a scan is minutes of
@@ -70,8 +70,6 @@
 	const scanning = $derived(screen.scanning);
 	const applying = $derived(screen.applying);
 	const failure = $derived(screen.failure);
-	/** A failed apply leaves the selection attached to nothing live. */
-	const staleSelection = $derived(screen.staleSelection);
 	/** The engine's `needsConfirm` frame for THIS screen's action. */
 	const pendingConfirm = $derived(screen.pendingConfirm);
 	const sheetOpen = $derived(screen.sheetOpen);
@@ -80,11 +78,11 @@
 	const trashBusy = $derived(screen.trashBusy);
 	const emptying = $derived(screen.emptying);
 	const restoring = $derived(screen.restoring);
+	const trashError = $derived(screen.trashError);
 	const fuzzyBudgetNote = $derived(fuzzyBudgetCopy(scan?.fuzzyBudgetExhausted));
 	const trashUnreadableNote = $derived(
 		trash === null ? null : trashUnreadableCopy(trash.unreadable)
 	);
-	const staleReportNote = $derived(staleReportCopy(staleSelection));
 
 	const groups = $derived(scan?.groups ?? []);
 	const query = $derived(screen.query);
@@ -187,6 +185,19 @@
 	const clockNow = createNow();
 	const scannedAge = $derived(
 		screen.scannedAt === null ? null : ageOf(screen.scannedAt.getTime(), clockNow.now)
+	);
+	// The engine expires its records after 10 minutes. Past the app's window the
+	// report (or trash reading) is stale whether or not a call has failed yet.
+	const reportExpired = $derived(
+		readingExpired(screen.scannedAt?.getTime() ?? null, clockNow.now)
+	);
+	const staleSelection = $derived(screen.staleSelection || reportExpired);
+	const staleReportNote = $derived(staleReportCopy(staleSelection));
+	const trashExpired = $derived(
+		trash !== null && readingExpired(screen.trashReadAt?.getTime() ?? null, clockNow.now)
+	);
+	const trashAge = $derived(
+		screen.trashReadAt === null ? null : ageOf(screen.trashReadAt.getTime(), clockNow.now)
 	);
 
 	/**
@@ -580,11 +591,14 @@
 		screen.trashBusy = true;
 		try {
 			await app.port.send('trash.status', {});
-		} catch {
-			// A trash reading is an extra: a scan that worked must not be turned
-			// into a failure band because the drive would not answer this one. The
-			// panel simply does not appear.
-			screen.trash = null;
+		} catch (error) {
+			// A failed reading is not an empty trash: say so where the panel was,
+			// with the way back, instead of letting the section simply vanish.
+			screen.clearTrash();
+			screen.trashError =
+				error instanceof Error && error.message !== ''
+					? error.message
+					: 'The trash could not be read.';
 		} finally {
 			screen.trashBusy = false;
 			if (refreshQueued) {
@@ -598,12 +612,37 @@
 	let refreshQueued = false;
 
 	/**
+	 * Throw the cached reading away and read the drive again. The engine expires
+	 * a reading after 10 minutes, so this is the way back from a stale panel —
+	 * and from a reading that failed outright.
+	 */
+	async function clearTrashReading(): Promise<void> {
+		screen.clearTrash();
+		screen.trashError = null;
+		await refreshTrash();
+	}
+
+	/** What an expired reading costs: a re-read, never a doomed delete attempt. */
+	async function rereadExpiredTrash(): Promise<boolean> {
+		if (!trashExpired) return false;
+		screen.sheetOpen = false;
+		screen.pendingConfirm = null;
+		await clearTrashReading();
+		app.pushNotice(
+			'warn',
+			'That trash reading had expired, so the trash was re-read. Check the totals, then empty again.'
+		);
+		return true;
+	}
+
+	/**
 	 * No `confirm`, so the engine answers with the sheet. The scope is remembered for
 	 * the confirm: one that forgot it would empty everything.
 	 */
 	async function requestEmpty(days?: string[], loose = false): Promise<void> {
 		const current = trash;
 		if (current === null || emptying || trashBusy) return;
+		if (await rereadExpiredTrash()) return;
 		screen.emptying = true;
 		screen.failure = null;
 		screen.pendingConfirm = null;
@@ -613,7 +652,7 @@
 			const scope = days === undefined ? {} : { days, ...(loose ? { loose: true } : {}) };
 			await app.port.send('trash.empty', { trashId: current.trashId, ...scope });
 		} catch (error) {
-			screen.failure = failureBand(error, 'dupes');
+			screen.failure = { ...failureBand(error, 'dupes'), recovery: 'trash' };
 		} finally {
 			screen.emptying = false;
 		}
@@ -623,6 +662,7 @@
 	async function confirmEmpty(): Promise<void> {
 		const current = trash;
 		if (current === null || emptying) return;
+		if (await rereadExpiredTrash()) return;
 		const actionId = confirmIdFor(pendingConfirm, current.trashId, 'trash.empty');
 		if (actionId === null) {
 			screen.failure = confirmMismatchBand('trash.empty');
@@ -653,7 +693,7 @@
 			screen.emptyDays = null;
 			screen.emptyLoose = false;
 			// The reading described folders that no longer exist.
-			screen.trash = null;
+			screen.clearTrash();
 			await refreshTrash();
 
 			// NTFS rounds allocation, so the delta and the counted bytes never match —
@@ -671,7 +711,7 @@
 		} catch (error) {
 			screen.sheetOpen = false;
 			screen.pendingConfirm = null;
-			screen.failure = failureBand(error, 'dupes');
+			screen.failure = { ...failureBand(error, 'dupes'), recovery: 'trash' };
 		} finally {
 			screen.emptying = false;
 		}
@@ -972,15 +1012,30 @@
 	{#if band}
 		<ErrorBand what={band.what} means={band.means} todo={band.todo} code={band.code}>
 			{#snippet actions()}
-				<Button
-					class={CONTROL}
-					size="sm"
-					variant="outline"
-					disabled={busy}
-					onclick={() => void scanNow()}
-				>
-					Scan again
-				</Button>
+				{#if band.recovery === 'trash'}
+					<Button
+						class={CONTROL}
+						size="sm"
+						variant="outline"
+						disabled={trashBusy || emptying}
+						onclick={() => {
+							screen.failure = null;
+							void clearTrashReading();
+						}}
+					>
+						Re-read trash
+					</Button>
+				{:else}
+					<Button
+						class={CONTROL}
+						size="sm"
+						variant="outline"
+						disabled={busy}
+						onclick={() => void scanNow()}
+					>
+						Scan again
+					</Button>
+				{/if}
 			{/snippet}
 		</ErrorBand>
 	{/if}
@@ -995,6 +1050,37 @@
 				Nothing here is a count of what the trash holds, and no empty button can be offered for a
 				reading that failed.
 			</p>
+			<div>
+				<Button
+					class={CONTROL}
+					size="sm"
+					variant="outline"
+					disabled={trashBusy}
+					onclick={() => void clearTrashReading()}
+				>
+					Re-read trash
+				</Button>
+			</div>
+		</section>
+	{:else if trashError !== null && trash === null}
+		<section class="flex flex-col gap-2 rounded-surface border border-border bg-card p-4">
+			<h2 class="text-lead font-medium text-foreground">In the trash</h2>
+			<p class="measure text-body text-state-warning" role="status">{trashError}</p>
+			<p class="measure text-caption text-muted-foreground">
+				Nothing here is a count of what the trash holds, and no empty button can be offered until a
+				reading succeeds.
+			</p>
+			<div>
+				<Button
+					class={CONTROL}
+					size="sm"
+					variant="outline"
+					disabled={trashBusy}
+					onclick={() => void clearTrashReading()}
+				>
+					Re-read trash
+				</Button>
+			</div>
 		</section>
 	{:else if trash !== null && trash.totalFiles > 0}
 		<!-- ABOVE the groups on purpose: "Move to trash" frees NOTHING on the same
@@ -1004,9 +1090,26 @@
 			<div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
 				<h2 class="min-w-0 text-lead font-medium text-foreground">In the trash</h2>
 				<span class="text-label text-muted-foreground" data-numeric>
-					{plural(trash.totalFiles, 'file')} · {formatBytes(trash.totalBytes)}
+					{plural(trash.totalFiles, 'file')} · {formatBytes(trash.totalBytes)}{#if trashAge !== null}
+						· read {trashAge}{/if}
 				</span>
+				<Button
+					class={CONTROL}
+					size="xs"
+					variant="outline"
+					disabled={trashBusy || emptying}
+					title="Throw this reading away and read the trash from disk again"
+					onclick={() => void clearTrashReading()}
+				>
+					Re-read trash
+				</Button>
 			</div>
+			{#if trashExpired}
+				<p class="measure text-body text-state-warning" role="status">
+					This reading has expired — the engine keeps one for 10 minutes. Emptying re-reads the
+					trash first, so nothing is deleted from a stale list.
+				</p>
+			{/if}
 			<p class="measure text-body text-muted-foreground">
 				Moved copies sit in <span class="font-mono text-label text-foreground">{trash.root}</span>,
 				on this same drive, so they still take the space they always did. Emptying the trash is the

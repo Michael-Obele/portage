@@ -572,6 +572,7 @@ describe('empty failure copy', () => {
 		expect(band.what).toBe('surviving copy is gone');
 		expect(band.means).toContain('3 targets');
 		expect(band.means).toContain('stayed in the trash');
+		expect(band.recovery).toBe('trash');
 	});
 
 	test('no readable reason is not turned into one', () => {
@@ -644,6 +645,9 @@ describe('confirmation binding', () => {
 	test('a mismatch says nothing was acted on', () => {
 		const band = confirmMismatchBand('dupes.apply');
 		expect(band.means).toContain('nothing was acted on');
-		expect(confirmMismatchBand('trash.empty').what).toContain('trash reading');
+		expect(band.recovery).toBeUndefined();
+		const trashBand = confirmMismatchBand('trash.empty');
+		expect(trashBand.what).toContain('trash reading');
+		expect(trashBand.recovery).toBe('trash');
 	});
 });

@@ -7,6 +7,18 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/**
+ * How long the app treats a reading as usable. The engine expires its pending
+ * records after 10 minutes; one minute of margin leaves room to read the
+ * confirm sheet before the engine refuses it.
+ */
+export const READING_TTL_MS = 9 * MINUTE;
+
+/** Whether a reading taken at `atMs` has passed the app's usable window. */
+export function readingExpired(atMs: number | null, nowMs: number): boolean {
+	return atMs !== null && nowMs - atMs >= READING_TTL_MS;
+}
+
 /** How a relative phrase is spelled. `long` is "5 minutes ago", `narrow` "5m ago". */
 export type RelativeStyle = 'long' | 'short' | 'narrow';
 

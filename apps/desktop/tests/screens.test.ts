@@ -371,6 +371,16 @@ describe('a sheet cannot describe one report while confirming another', () => {
     expect(s.dupes.sheetOpen).toBe(false);
   });
 
+  test('a trash reading is timestamped, and clearing drops the timestamp too', () => {
+    const s = freshScreens();
+    expect(s.dupes.trashReadAt).toBeNull();
+    routeFrame({ v: PROTOCOL_VERSION, type: 'trash', trashId: 'trash-1' } as never, s);
+    expect(s.dupes.trashReadAt).toBeInstanceOf(Date);
+    s.dupes.clearTrash();
+    expect(s.dupes.trash).toBeNull();
+    expect(s.dupes.trashReadAt).toBeNull();
+  });
+
   test('a report for another action leaves the open sheet alone', () => {
     const s = freshScreens();
     routeFrame(emptySheet('trash-1'), s);

@@ -341,7 +341,8 @@ export function confirmMismatchBand(action: 'dupes.apply' | 'trash.empty'): Band
 				: 'This confirmation no longer matches the trash reading on screen.',
 		means: 'A newer report replaced the one the sheet described, so nothing was acted on.',
 		todo: 'Press the action again and read its new sheet before confirming.',
-		code: null
+		code: null,
+		...(action === 'trash.empty' ? { recovery: 'trash' as const } : {})
 	};
 }
 
@@ -357,7 +358,8 @@ export function emptyFailureBand(refused: unknown): Band {
 			what: 'The empty was refused.',
 			means: 'The engine gave no reason, so nothing can be claimed about what happened.',
 			todo: 'Run trash.status again before trying.',
-			code: null
+			code: null,
+			recovery: 'trash'
 		};
 	}
 	return {
@@ -367,7 +369,8 @@ export function emptyFailureBand(refused: unknown): Band {
 				? `${plural(reasons.length, 'target')} were refused; the refused targets stayed in the trash and still take space.`
 				: 'The refused target stayed in the trash and still takes space.',
 		todo: 'Fix the reason above, then run trash.status again.',
-		code: null
+		code: null,
+		recovery: 'trash'
 	};
 }
 

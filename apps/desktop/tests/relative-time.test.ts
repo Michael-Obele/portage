@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 
-import { ageOf, dayAge, localDayKey, relativeTime } from '#lib/util/relative-time.ts';
+import { ageOf, dayAge, localDayKey, readingExpired, relativeTime } from '#lib/util/relative-time.ts';
 
 const NOW = new Date(2026, 10, 17, 12, 0, 0).getTime();
 const SECOND = 1000;
@@ -15,6 +15,15 @@ const DAY = 24 * HOUR;
 
 const past = (ms: number): string => relativeTime(NOW - ms, NOW, { locale: 'en' });
 const future = (ms: number): string => relativeTime(NOW + ms, NOW, { locale: 'en' });
+
+describe('readingExpired', () => {
+	test('a reading is usable inside the window and stale past it', () => {
+		expect(readingExpired(NOW - 8 * MINUTE, NOW)).toBe(false);
+		expect(readingExpired(NOW - 9 * MINUTE, NOW)).toBe(true);
+		expect(readingExpired(NOW - 40 * MINUTE, NOW)).toBe(true);
+		expect(readingExpired(null, NOW)).toBe(false);
+	});
+});
 
 describe('relativeTime', () => {
 	test('the last few seconds are "now", not "0 seconds ago"', () => {

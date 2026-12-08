@@ -35,7 +35,7 @@
 	import { screens } from '#lib/state/screens.svelte.ts';
 	import { formatBytes, plural, truncateFront } from '#lib/util/format.ts';
 	import { createNow } from '#lib/util/now.svelte.ts';
-	import { ageOf } from '#lib/util/relative-time.ts';
+	import { ageOf, readingExpired } from '#lib/util/relative-time.ts';
 
 	/**
 	 * In a module store (see `lib/state/screens.svelte.ts`): a tab click must not
@@ -95,6 +95,11 @@
 		plannedAt === null ? '' : ageOf(plannedAt.getTime(), clockNow.now)
 	);
 
+	/** The engine expires a plan after 10 minutes; past the window it is stale. */
+	const planExpired = $derived(
+		plan !== null && readingExpired(plannedAt?.getTime() ?? null, clockNow.now)
+	);
+
 	/** `14:32:07` — local time, seconds, because a re-check is seconds apart. */
 	const clockText = $derived(
 		plannedAt === null
@@ -132,7 +137,13 @@
 	});
 
 	const deleteDisabled = $derived(
-		plan === null || busy || applying || staleSelection || engineStopped || totals.count === 0
+		plan === null ||
+			busy ||
+			applying ||
+			staleSelection ||
+			planExpired ||
+			engineStopped ||
+			totals.count === 0
 	);
 
 	const allSelected = $derived(eligible.length > 0 && totals.count === eligible.length);
@@ -249,6 +260,13 @@
 
 <div class="flex flex-col gap-4 px-6 pb-32">
 	<StatStrip items={stats} />
+
+	{#if planExpired}
+		<p class="measure text-body text-state-warning" role="status">
+			This plan is out of date — the engine keeps one for 10 minutes. Check again before deleting
+			anything.
+		</p>
+	{/if}
 
 	{#if band}
 		<ErrorBand what={band.what} means={band.means} todo={band.todo} code={band.code}>
