@@ -6,8 +6,9 @@ name: release-desktop
 #   2. called by release-please.yml when a release is owed -> the same artifacts,
 #      which that workflow attaches to the tag it then creates.
 #
-# It never tags or releases anything itself, so a release cannot exist before
-# its installers do.
+# Linux and Windows are separate jobs, and a release call can ask for one
+# platform only (`only`), so a slow or broken Windows build neither delays nor
+# blocks the Linux publish. It never tags or releases anything itself.
 
 on:
   pull_request:
@@ -20,6 +21,12 @@ on:
       - ".github/workflows/release-desktop.yml"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      only:
+        description: "Empty for every platform, or linux / windows for one"
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: release-desktop-${{ github.ref }}
@@ -35,7 +42,7 @@ jobs:
     # a pull_request run here would sit in action_required with zero jobs and
     # show as a red failure. The real bundle is built through workflow_call
     # after the merge; a normal pull request still runs this job.
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    if: ${{ !startsWith(github.head_ref, 'release-please--') && (inputs.only == '' || inputs.only == 'linux') }}
     name: bundle (deb, appimage)
     runs-on: ubuntu-22.04
     steps:
@@ -117,6 +124,7 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
 
   build-windows:
+    if: ${{ inputs.only == '' || inputs.only == 'windows' }}
     name: bundle (nsis setup.exe)
     runs-on: windows-latest
     steps:

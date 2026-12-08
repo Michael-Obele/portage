@@ -73,18 +73,32 @@ jobs:
 
   # Same run as the tag decision, because a release created with the built-in
   # token does not fire the `release` event and a second workflow would never
-  # start.
-  bundle:
+  # start. Linux and Windows bundle and publish independently: the Windows
+  # build is neither on the Linux path nor a gate on it, so it can fail or lag
+  # without holding up the deb and AppImage. Whichever publish runs first
+  # creates the tag and the release; the other attaches its installer.
+  bundle-linux:
     needs: release-please
     if: ${{ needs.release-please.outputs.tag != '' }}
     permissions:
       contents: write
     uses: ./.github/workflows/release-desktop.yml
+    with:
+      only: linux
 
-  # `needs` is the whole gate: if the bundle failed, this job never runs and
-  # nothing is tagged.
-  publish:
-    needs: [release-please, bundle]
+  bundle-windows:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.tag != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      only: windows
+
+  # `needs` is the whole gate per platform: if that platform's bundle failed,
+  # its publish never runs and its installers are never tagged.
+  publish-linux:
+    needs: [release-please, bundle-linux]
     if: ${{ needs.release-please.outputs.tag != '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -95,14 +109,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download the installers
+      - name: Download the Linux installers
         uses: actions/download-artifact@v4
         with:
-          pattern: portage-desktop-*-${{ github.sha }}
+          pattern: portage-desktop-linux-${{ github.sha }}
           path: installers
           merge-multiple: true
 
-      - name: Tag, release and attach the installers
+      - name: Tag, release and attach the Linux installers
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release-please.outputs.tag }}
@@ -114,9 +128,8 @@ jobs:
           # prevent, so refuse one outright.
           deb="$(find installers -type f -name '*.deb' | head -1)"
           appimage="$(find installers -type f -name '*.AppImage' | head -1)"
-          exe="$(find installers -type f -name '*-setup.exe' | head -1)"
-          if [ -z "$deb" ] || [ -z "$appimage" ] || [ -z "$exe" ]; then
-            echo "the bundle produced no deb, no AppImage or no setup.exe; nothing is tagged"
+          if [ -z "$deb" ] || [ -z "$appimage" ]; then
+            echo "the Linux bundle produced no deb or no AppImage; nothing is tagged"
             exit 1
           fi
 
@@ -134,19 +147,21 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            git tag -a "${TAG}" -m "${TAG}"
-            git push origin "${TAG}"
+          # The Windows publish may have tagged first; the remote is the
+          # authority, and losing a push race is fine because the tag exists.
+          if [ -z "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            git tag -a "${TAG}" -m "${TAG}" 2>/dev/null || true
+            git push origin "${TAG}" || true
           fi
 
-          files=("$deb" "$appimage" "$exe")
+          files=("$deb" "$appimage")
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "${files[@]}" --clobber
           else
             gh release create "${TAG}" --title "${TAG}" --notes-file /tmp/notes.md \
-              "${files[@]}"
+              "${files[@]}" || gh release upload "${TAG}" "${files[@]}" --clobber
           fi
-          echo "Published ${TAG} with Linux and Windows installers." >> "$GITHUB_STEP_SUMMARY"
+          echo "Published ${TAG} with the Linux installers." >> "$GITHUB_STEP_SUMMARY"
 
       # release-please treats a merged release PR still labelled `pending` as an
       # unreleased version, and refuses to propose the next one while it sees
@@ -167,3 +182,67 @@ jobs:
               --add-label "autorelease: tagged" >/dev/null
             echo "Marked #${pr} as tagged."
           done
+
+  # Independent of the Linux publish by design: a Windows failure leaves the
+  # Linux release standing, and this job can be re-run on its own afterwards.
+  publish-windows:
+    needs: [release-please, bundle-windows]
+    if: ${{ needs.release-please.outputs.tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          pattern: portage-desktop-windows-${{ github.sha }}
+          path: installers
+          merge-multiple: true
+
+      - name: Attach the Windows installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          set -euo pipefail
+          find installers -type f -printf '%p  %s bytes\n'
+
+          exe="$(find installers -type f -name '*-setup.exe' | head -1)"
+          if [ -z "$exe" ]; then
+            echo "the Windows bundle produced no setup.exe; nothing is attached"
+            exit 1
+          fi
+
+          version="${TAG#v}"
+          python3 - "$version" > /tmp/notes.md <<'PY'
+          import re, sys
+          version, = sys.argv[1:]
+          text = open('CHANGELOG.md').read()
+          pattern = rf'(## \[{re.escape(version)}\].*?)(?=\n## \[|\Z)'
+          found = re.search(pattern, text, re.S)
+          print(found.group(1).strip() if found else f'Release {version}.')
+          PY
+
+          # An annotated tag needs a committer, and a fresh runner has none.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # The Linux publish may have tagged first; the remote is the
+          # authority, and losing a push race is fine because the tag exists.
+          if [ -z "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            git tag -a "${TAG}" -m "${TAG}" 2>/dev/null || true
+            git push origin "${TAG}" || true
+          fi
+
+          files=("$exe")
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${files[@]}" --clobber
+          else
+            gh release create "${TAG}" --title "${TAG}" --notes-file /tmp/notes.md \
+              "${files[@]}" || gh release upload "${TAG}" "${files[@]}" --clobber
+          fi
+          echo "Attached the Windows installer to ${TAG}." >> "$GITHUB_STEP_SUMMARY"
