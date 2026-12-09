@@ -4,8 +4,8 @@
  * A handler returns its answer's `data` or throws; `describeError` turns a throw
  * into a sentence plus a fix.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import * as v from "valibot";
 
@@ -526,6 +526,53 @@ function persistMoves(ctx: ServeContext, destRoot: string): void {
   }
 }
 
+/** Same-name archive rows for one size, the journal's own candidate list. */
+function archiveCandidates(destRoot: string, size: number, name: string): string[] {
+  if (name === "") return [];
+  let journal: Journal | null = null;
+  try {
+    journal = Journal.open(destRoot);
+    return journal
+      .archiveBySize(size)
+      .filter((row) => (row.path.split("/").pop() ?? "") === name)
+      .map((row) => row.path);
+  } catch {
+    return [];
+  } finally {
+    journal?.close();
+  }
+}
+
+/** Bounded walk for a same-name, same-size file near where this one sat. */
+async function sameNameNear(
+  startDir: string,
+  trash: string,
+  name: string,
+  size: number,
+): Promise<string | null> {
+  let budget = 4_000;
+  const visit = async (dir: string, depth: number): Promise<string | null> => {
+    if (depth > 6 || budget-- <= 0) return null;
+    const names = await readdir(dir).catch(() => null);
+    if (names === null) return null;
+    for (const childName of names) {
+      if (budget-- <= 0) return null;
+      const child = join(dir, childName);
+      if (resolveInside(trash, child) !== null) continue;
+      const info = await lstat(child).catch(() => null);
+      if (info === null) continue;
+      if (info.isDirectory()) {
+        const hit = await visit(child, depth + 1);
+        if (hit !== null) return hit;
+      } else if (info.isFile() && childName === name && info.size === size) {
+        return child;
+      }
+    }
+    return null;
+  };
+  return await visit(startDir, 0);
+}
+
 /**
  * Re-read every file a target would delete, not just the ones with a move row.
  * A survivor outside the drive that proved the move is no proof at all.
@@ -567,8 +614,8 @@ async function unsafeTrashTarget(
           };
         }
         // The record is gone (a restart, an older build, the cap). Forgetting
-        // it is allowed only when the original path still holds a same-size
-        // copy, checked on disk now — the trash copy is not the last one then.
+        // it needs a surviving copy verified on disk now: the same name and
+        // size, at the original path, in the archive, or near where this sat.
         if (entry.relative === "") {
           return {
             path: target,
@@ -576,16 +623,35 @@ async function unsafeTrashTarget(
               "no verified move record for a loose file, and a loose file has no original path to check; nothing was deleted",
           };
         }
-        const candidate = join(currentBoundary, entry.relative);
-        const seen =
-          resolveInside(trash, candidate) === null &&
-          resolveInside(currentBoundary, candidate) !== null
-            ? await statRegularDrive(currentBoundary, candidate)
-            : null;
-        if (seen !== null && seen.kind === "ok" && seen.size === entry.size) continue;
+        const name = entry.relative.split("/").pop() ?? "";
+        const original = join(currentBoundary, entry.relative);
+        const nearParts = entry.relative.split("/").slice(0, -2);
+        const nearDir =
+          nearParts.length > 0 ? join(currentBoundary, ...nearParts) : currentBoundary;
+        const candidates = new Set<string>([
+          original,
+          ...archiveCandidates(destRoot, entry.size, name),
+        ]);
+        const near = await sameNameNear(nearDir, trash, name, entry.size);
+        if (near !== null) candidates.add(near);
+        let survives = false;
+        for (const candidate of candidates) {
+          if (
+            resolveInside(trash, candidate) !== null ||
+            resolveInside(currentBoundary, candidate) === null
+          ) {
+            continue;
+          }
+          const seen = await statRegularDrive(currentBoundary, candidate);
+          if (seen.kind === "ok" && seen.size === entry.size) {
+            survives = true;
+            break;
+          }
+        }
+        if (survives) continue;
         return {
           path: target,
-          reason: `no verified move record for ${entry.relative} and no surviving copy at its original path; nothing was deleted`,
+          reason: `no verified move record for ${entry.relative} and no surviving copy with the same name and size on this drive; nothing was deleted`,
         };
       }
       const boundary = record.sourceRoot;

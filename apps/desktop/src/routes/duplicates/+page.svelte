@@ -1035,7 +1035,7 @@
 						size="sm"
 						variant="outline"
 						disabled={trashBusy || emptying}
-						title="Empty again; files whose move record is gone are deleted only when a same-size copy still sits at their original path"
+						title="Empty again; files whose move record is gone are deleted only when a same-size copy with the same name still sits on this drive"
 						onclick={() =>
 							void requestEmpty(
 								screen.emptyDays ?? undefined,

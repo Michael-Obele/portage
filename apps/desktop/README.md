@@ -240,7 +240,7 @@ nothing unless every trashed entry has a move record with a live
 surviving copy on disk, and it refuses the whole request rather than deleting
 part of it. Files past the 200-move cap, or moved before records persisted,
 can still be emptied through the sheet's forget option, which deletes them
-only when a same-size copy sits at the original path. Trash byte totals
+only when a same-size copy with the same name sits on the drive. Trash byte totals
 include hidden files and exclude symlink targets. An unreadable trash shows its
 reason and no total.
 

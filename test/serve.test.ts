@@ -1148,8 +1148,47 @@ describe("trash.empty — the one permanent delete", () => {
         refused: Array<{ reason: string }>;
       };
       expect(data.removedDays).toBe(0);
-      expect(data.refused[0]?.reason).toContain("no surviving copy at its original path");
+      expect(data.refused[0]?.reason).toContain("no surviving copy with the same name and size");
       expect(await Bun.file(join(day, "a.mkv")).exists()).toBe(true);
+    } finally {
+      await rm(drive.root, { recursive: true, force: true });
+    }
+  });
+
+  test("forgetting a missing record finds the survivor in a sibling folder", async () => {
+    const drive = await makeTempDrive("portage-serve-trash-forget-sibling-");
+    try {
+      const day = join(trashOf(drive.root), "2026-11-08");
+      await mkdir(join(day, "Show", "Audio"), { recursive: true });
+      await Bun.write(
+        join(day, "Show", "Audio", "a.mkv"),
+        new Uint8Array(100).fill(0x41),
+      );
+      const keeperDir = join(drive.root, "Show", "Cool_Music", "Bcs");
+      await mkdir(keeperDir, { recursive: true });
+      await Bun.write(join(keeperDir, "a.mkv"), new Uint8Array(100).fill(0x42));
+
+      const c = collector();
+      const ctx = createContext({
+        frames: connect(c.sink),
+        pending: fixtureRegister(),
+        logger: silentLogger,
+        resolveConfig: async () => resolvedFor(drive.root),
+        adb: async () => null,
+      });
+      await dispatch(cmd("u1", "trash.status", {}), ctx);
+      await dispatch(
+        cmd("u2", "trash.empty", {
+          trashId: "scan-fixed",
+          confirm: "scan-fixed",
+          forgetUnrecorded: true,
+        }),
+        ctx,
+      );
+
+      const data = answerFor(c.frames(), "u2").data as { removedDays: number };
+      expect(data.removedDays).toBe(1);
+      expect(await Bun.file(join(keeperDir, "a.mkv")).exists()).toBe(true);
     } finally {
       await rm(drive.root, { recursive: true, force: true });
     }

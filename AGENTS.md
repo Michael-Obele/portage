@@ -200,7 +200,7 @@ structural (a trap, a scope change, a release outcome), write it back.
   `trash.empty` forgets only the moves whose bytes it really deleted. Files
   past the cap, or moved before persistence existed, have no record:
   `trash.empty` with `forgetUnrecorded` deletes them only when a same-size
-  copy still sits at the original path.
+  copy with the same name and size still sits on the drive.
 - **A huge report must be paged.** 5,262 groups / 15,848 rows froze WebKitGTK; the
   Duplicates screen renders 50 groups at a time and 40 rows per group.
 - The scan's walk phase reports no progress beyond "walking <root>".
