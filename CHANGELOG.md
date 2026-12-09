@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.32](https://github.com/Michael-Obele/portage/compare/v0.1.31...v0.1.32) (2026-12-09)
+
+
+### Bug Fixes
+
+* **engine:** find forget survivors by name and size on the drive ([9701a3b](https://github.com/Michael-Obele/portage/commit/9701a3b8b22f156f0c473e55c6c67cb5083c6700))
+
 ## [0.1.31](https://github.com/Michael-Obele/portage/compare/v0.1.30...v0.1.31) (2026-12-08)
 
 
