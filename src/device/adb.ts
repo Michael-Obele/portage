@@ -342,20 +342,22 @@ export class Adb {
     preserveMtime = true,
     onProgress?: (chunk: string) => void,
     timeoutMs = 3_600_000,
+    signal?: AbortSignal,
   ): Promise<RunResult> {
     const args = [this.bin, "-s", serial, "pull"];
     if (preserveMtime) args.push("-a");
     args.push(remotePath, destDir);
-    return await this.spawn(args, { timeoutMs, onStdout: onProgress });
+    return await this.spawn(args, { timeoutMs, onStdout: onProgress, signal });
   }
 
-  /** Stream the tail of a file to stdout — the resume channel. */
+  /** Stream the tail of a file to stdout — the resume channel. `signal` kills it. */
   async execOutTail(
     serial: string,
     remotePath: string,
     skipBytes: number,
+    opts: { signal?: AbortSignal } = {},
   ): Promise<ReturnType<typeof Bun.spawn>> {
-    return Bun.spawn(
+    const proc = Bun.spawn(
       [
         this.bin,
         "-s",
@@ -365,6 +367,19 @@ export class Adb {
       ],
       { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
     );
+    const onAbort = () => {
+      try {
+        proc.kill();
+      } catch {
+        /* already gone */
+      }
+    };
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener("abort", onAbort, { once: true });
+    void proc.exited.finally(() =>
+      opts.signal?.removeEventListener("abort", onAbort),
+    );
+    return proc;
   }
 
   /**

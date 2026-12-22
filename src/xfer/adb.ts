@@ -30,12 +30,37 @@ import type {
 /** How often a running pull is measured. adb prints no byte count we can read live. */
 const PROGRESS_POLL_MS = 1000;
 
+/**
+ * No destination growth for this long aborts the pull. 120 s is deliberately
+ * generous: the archive drive can block a pull for tens of seconds under three
+ * writers, and a killed pull costs the whole file. The total pull timeout stays
+ * as the backstop; this is the "the link went quiet" signal.
+ */
+export const STALL_TIMEOUT_MS = 120_000;
+
+/** Backoff before each retry of one file: two retries, 5 s then 15 s. */
+export const RETRY_BACKOFF_MS = [5_000, 15_000] as const;
+
+export interface AdbTransportOptions {
+  /** No destination growth for this long aborts the pull. */
+  stallMs?: number;
+  /** How often the destination is measured while a pull or tail runs. */
+  pollMs?: number;
+  /** Backoff before each retry. Its length is the retry budget. */
+  retryBackoffMs?: readonly number[];
+  /** Deadline for one resume tail; defaults to the pull's size-scaled backstop. */
+  tailTimeoutMs?: number;
+  /** Test seam: the wait between attempts. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
 export class AdbTransport implements Transport {
   readonly name = "adb" as const;
   constructor(
     private readonly adb: Adb,
     /** Notified when a file needs its partial cleaned up (below threshold). */
     private readonly onRestart?: (path: string) => void,
+    private readonly opts: AdbTransportOptions = {},
   ) {}
 
   async available(_deviceId: string): Promise<TransportVerdict> {
@@ -45,9 +70,35 @@ export class AdbTransport implements Transport {
   /**
    * Copy one file, resuming only past `resumeThreshold`. Break-even is ~76 %
    * (resume at 8.6 MB/s vs re-pull at 35.5 MB/s); below it a fresh pull wins and
-   * the partial is deleted.
+   * the partial is deleted. A retryable failure is attempted twice more, and the
+   * partial left on disk is what lets those retries resume.
    */
   async copy(req: CopyRequest): Promise<CopyOutcome> {
+    const backoff = this.opts.retryBackoffMs ?? RETRY_BACKOFF_MS;
+    const sleep =
+      this.opts.sleep ??
+      ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    let last: CopyOutcome | null = null;
+
+    for (let attempt = 0; attempt <= backoff.length; attempt++) {
+      if (attempt > 0) {
+        await sleep(backoff[attempt - 1] ?? 0);
+        const left = await stat(req.destPath).catch(() => null);
+        req = { ...req, partialBytes: left?.size ?? 0 };
+      }
+
+      const outcome = await this.attempt(req);
+      if (outcome.status !== "failed") return outcome;
+      // Exit 24 and friends mean the source is gone: another attempt cannot help.
+      if (outcome.fatal) return outcome;
+      last = outcome;
+    }
+
+    return last!;
+  }
+
+  /** One pull (or resume tail) with a stall watchdog over the destination size. */
+  private async attempt(req: CopyRequest): Promise<CopyOutcome> {
     const destDir = dirname(req.destPath);
 
     const resumeWorthIt =
@@ -63,19 +114,49 @@ export class AdbTransport implements Transport {
       this.onRestart?.(req.destPath);
     }
 
+    const stallMs = this.opts.stallMs ?? STALL_TIMEOUT_MS;
+    const pollMs = this.opts.pollMs ?? PROGRESS_POLL_MS;
+    const controller = new AbortController();
+    let stalled = false;
+    let lastSize = -1;
+    let lastGrowth = Date.now();
+    let done = false;
+
     // adb pull writes straight to the destination and the spawn buffers its
     // stdout, so the file's own size is the only honest live progress.
     const poll = setInterval(() => {
       void stat(req.destPath).then(
-        (st) => req.onProgress?.(st.size),
+        (st) => {
+          if (done) return;
+          if (st.size > lastSize) {
+            lastSize = st.size;
+            lastGrowth = Date.now();
+            req.onProgress?.(st.size);
+          } else if (!stalled && Date.now() - lastGrowth >= stallMs) {
+            stalled = true;
+            controller.abort();
+          }
+        },
         () => {},
       );
-    }, PROGRESS_POLL_MS);
+    }, pollMs);
+
+    const stallOutcome = (code: number): CopyOutcome => ({
+      status: "failed",
+      reason:
+        stallMs >= 1000
+          ? `stalled: adb wrote no bytes for ${Math.round(stallMs / 1000)} s`
+          : `stalled: adb wrote no bytes for ${stallMs} ms`,
+      code,
+      fatal: false,
+    });
 
     try {
       if (resumeWorthIt) {
-        const outcome = await this.resumeTail(req);
+        const outcome = await this.resumeTail(req, controller.signal);
         if (outcome) return outcome;
+        // A watchdog kill is a failed file, never a fallback to a fresh pull.
+        if (stalled) return stallOutcome(-1);
       }
 
       const res = await this.adb.pull(
@@ -85,7 +166,10 @@ export class AdbTransport implements Transport {
         true,
         undefined,
         Math.max(600_000, Math.ceil(req.size / 2_000_000)),
+        controller.signal,
       );
+
+      if (stalled) return stallOutcome(res.code);
 
       if (res.code !== 0) {
         return {
@@ -122,6 +206,7 @@ export class AdbTransport implements Transport {
         fatal: false,
       };
     } finally {
+      done = true;
       clearInterval(poll);
     }
   }
@@ -131,56 +216,79 @@ export class AdbTransport implements Transport {
    * the offset is `partialBytes + 1`. Returns null on an unclean append so the
    * caller falls back to a full pull instead of accepting a short file.
    */
-  private async resumeTail(req: CopyRequest): Promise<CopyOutcome | null> {
+  private async resumeTail(
+    req: CopyRequest,
+    signal: AbortSignal,
+  ): Promise<CopyOutcome | null> {
     const proc = await this.adb.execOutTail(
       req.serial,
       req.srcPath,
       req.partialBytes,
+      { signal },
     );
-    // `stdout: "pipe"` guarantees a stream; the union type does not know that.
-    const stream = proc.stdout as ReadableStream<Uint8Array>;
-
-    let written = req.partialBytes;
-    // `r+` writes from an explicit offset, so the bytes already on disk survive.
-    // `Bun.file().writer()` starts at offset 0 and silently overwrites the head
-    // of the file it was meant to continue; every resume then failed its hash.
-    const sink = createWriteStream(req.destPath, {
-      flags: "r+",
-      start: req.partialBytes,
-    });
-    try {
-      const reader = stream.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value) continue;
-        if (!sink.write(value)) await once(sink, "drain");
-        written += value.byteLength;
-        req.onProgress?.(written);
+    // Same backstop as the pull: a tail that trickles forever still ends.
+    const deadline =
+      this.opts.tailTimeoutMs ??
+      Math.max(
+        600_000,
+        Math.ceil((req.size - req.partialBytes) / 2_000_000),
+      );
+    const timer = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+        /* already gone */
       }
-      sink.end();
-      await finished(sink);
-    } catch {
-      sink.destroy();
-      await stream.cancel().catch(() => {});
-      return null;
+    }, deadline);
+
+    try {
+      // `stdout: "pipe"` guarantees a stream; the union type does not know that.
+      const stream = proc.stdout as ReadableStream<Uint8Array>;
+
+      let written = req.partialBytes;
+      // `r+` writes from an explicit offset, so the bytes already on disk survive.
+      // `Bun.file().writer()` starts at offset 0 and silently overwrites the head
+      // of the file it was meant to continue; every resume then failed its hash.
+      const sink = createWriteStream(req.destPath, {
+        flags: "r+",
+        start: req.partialBytes,
+      });
+      try {
+        const reader = stream.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          if (!sink.write(value)) await once(sink, "drain");
+          written += value.byteLength;
+          req.onProgress?.(written);
+        }
+        sink.end();
+        await finished(sink);
+      } catch {
+        sink.destroy();
+        await stream.cancel().catch(() => {});
+        return null;
+      }
+
+      const exit = await proc.exited;
+      if (exit !== 0) return null;
+
+      // A resumed file that is still short means the device sent less than it
+      // claimed. Treat it as a failure, not a success.
+      if (written !== req.size) {
+        return {
+          status: "failed",
+          reason: `resume produced ${written} bytes, expected ${req.size}`,
+          code: 0,
+          fatal: false,
+        };
+      }
+
+      return { status: "copied", bytes: written };
+    } finally {
+      clearTimeout(timer);
     }
-
-    const exit = await proc.exited;
-    if (exit !== 0) return null;
-
-    // A resumed file that is still short means the device sent less than it
-    // claimed. Treat it as a failure, not a success.
-    if (written !== req.size) {
-      return {
-        status: "failed",
-        reason: `resume produced ${written} bytes, expected ${req.size}`,
-        code: 0,
-        fatal: false,
-      };
-    }
-
-    return { status: "copied", bytes: written };
   }
 
   async removeSource(serial: string, srcPath: string): Promise<boolean> {
