@@ -1,12 +1,22 @@
 # Brand
 
-Logo exploration for Portage. **The mark is not attached to the app yet** - no
-favicon, launcher icon or in-app mark has been changed.
+Logo exploration for Portage. The mark is now **attached to the app**.
 
-## Current pick (provisional, 2026-12-22)
+## Current mark (2026-12-22)
 
 `chosen/crate-lid-float.svg` - an open crate with its lid lifted off, the lid in
-verified green. May change; the concepts below are kept for that reason.
+verified green. The master is 32-grid, no tile; the app uses its dark-surface twin
+(the crate in cream) on the `#17161A` tile.
+
+Where it lives:
+
+- `apps/desktop/src/lib/assets/favicon.svg` - favicon, 32-grid tile.
+- `apps/desktop/static/icon.svg` and `icon.png` - 1024 master.
+- `apps/desktop/src-tauri/icons/` - desktop, Windows, Android and iOS sets,
+  generated from the same 1024 PNG with `tauri icon`.
+
+Changing the pick means regenerating every size from the one master, never
+editing a generated file.
 
 ## Shortlist
 
@@ -24,6 +34,5 @@ in the local, gitignored `docs/brand-concepts/`.
 
 ## Rules
 
-- Nothing gets attached to the app until the pick is final.
 - Mono must survive: every mark is checked as one colour.
 - 16px is the honesty test. If it turns to mush, say so, do not hope.

@@ -1,17 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="1024" height="1024">
   <title>Portage</title>
-  <!-- The mark: a load leaves one place along a carry bar and arrives proven.
-       The destination mass is the check, so "carried" and "verified" are one
-       shape. Two elements only, which is what survives at 32 px. -->
-  <rect width="1024" height="1024" rx="224" fill="#17161A"/>
-
-  <!-- the phone, the smaller place the load leaves -->
-  <rect x="140" y="402" width="150" height="220" rx="36" fill="#F5F3EF"/>
-
-  <!-- the carry bar, in the verified state colour -->
-  <rect x="290" y="484" width="250" height="56" rx="28" fill="#2E9E5B"/>
-
-  <!-- the destination, which is also the proof -->
-  <path d="M520 512 L612 604 L800 416" fill="none" stroke="#2E9E5B" stroke-width="88"
-        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Master: brand/chosen/crate-lid-float.svg. Crate in cream for the dark tile. -->
+  <rect width="32" height="32" rx="7.5" fill="#17161A"/>
+  <g transform="translate(16 16) scale(0.74) translate(-16 -16)">
+    <path d="M16 1.5L26 7.02L16 12.54L6 7.02z" fill="#2E9E5B"/>
+    <path d="M6 7.02v1.6L16 14.14v-1.6z" fill="#2E9E5B" fill-opacity="0.75"/>
+    <path d="M26 7.02v1.6L16 14.14v-1.6z" fill="#2E9E5B" fill-opacity="0.6"/>
+    <path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#000000" fill-opacity="0.2"/>
+    <path d="M5.5 13.796v11L16 30.592v-11z" fill="#F5F3EF"/>
+    <path d="M26.5 13.796v11L16 30.592v-11z" fill="#F5F3EF" fill-opacity="0.55"/>
+  </g>
 </svg>
