@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.33](https://github.com/Michael-Obele/portage/compare/v0.1.32...v0.1.33) (2026-12-22)
+
+
+### Features
+
+* **brand:** attach the crate-lid-float mark to the app ([71f82ae](https://github.com/Michael-Obele/portage/commit/71f82aec853251f58d5c5113ad155aa5735edf23))
+* **desktop:** redesign the run summary as a receipt ([9f26661](https://github.com/Michael-Obele/portage/commit/9f26661d75daab410ef0000f6c1a8087cfff2123))
+* **xfer:** report live pull progress from the destination ([684ac32](https://github.com/Michael-Obele/portage/commit/684ac320774dfba449f1516eba480feaa8022011))
+* **xfer:** watchdog, bounded retry and a resume-tail deadline ([1e4faa5](https://github.com/Michael-Obele/portage/commit/1e4faa5f0087fc560ee831198ecacd1ae2bdae24))
+
+
+### Bug Fixes
+
+* **serve:** pause holds the run instead of ending it ([7e69783](https://github.com/Michael-Obele/portage/commit/7e697839bc23cd9e741ff945da4a6a768b3cbf48))
+
+
+### Performance
+
+* **dedupe:** bound the fuzzy edit distance by the match threshold ([8147079](https://github.com/Michael-Obele/portage/commit/8147079fed1eb5be3cf5095409547feca4da9552))
+
 ## [0.1.32](https://github.com/Michael-Obele/portage/compare/v0.1.31...v0.1.32) (2026-12-09)
 
 
