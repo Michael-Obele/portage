@@ -1,0 +1,346 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #141317; color: #F5F3EF;
+         font: 13px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: #8f8b84; margin: 0 0 22px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: #1D1C21; border: 1px solid #2E2C33; border-radius: 12px; padding: 12px; }
+  .hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 700; color: #6f6a62; }
+  .nm { font-weight: 600; }
+  .fam { margin-left: auto; color: #7c776e; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .big { display: flex; align-items: center; justify-content: center; border-radius: 8px; }
+  .big.dark { background: #0E0D11; width: 96px; height: 96px; border: 1px solid #26242b; }
+  .big.light { background: #F5F3EF; width: 96px; height: 96px; }
+  .tiles { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .tile { display: flex; align-items: center; justify-content: center; background: #F5F3EF; border-radius: 22%; }
+  .t32 { width: 40px; height: 40px; }
+  .t16 { width: 22px; height: 22px; border-radius: 24%; }
+</style></head>
+<body>
+  <h1>Portage logo concepts - round 6 (fork)</h1>
+  <p class="sub">12 marks: the 3D family pushed. Top plate in front of the bottom, deeper crate rims. Colour on dark, mono on cream, cream tile at 32px and 16px. Nothing is attached to the app.</p>
+  <div class="grid">
+  <div class="card">
+    <div class="hd"><span class="num">01</span><span class="nm">plates-overlap</span><span class="fam">3d stack</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#F5F3EF66"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#F5F3EF40"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#F5F3EF33"/><path d="M16 2.5L26 8.02L16 13.540000000000001L6 8.02z" fill="#2E9E5B"/><path d="M6 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A66"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A40"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A33"/><path d="M16 2.5L26 8.02L16 13.540000000000001L6 8.02z" fill="#17161A"/><path d="M6 8.02v2.2L16 15.740000000000002v-2.2z" fill="#17161ABF"/><path d="M26 8.02v2.2L16 15.740000000000002v-2.2z" fill="#17161A99"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A66"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A40"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A33"/><path d="M16 2.5L26 8.02L16 13.540000000000001L6 8.02z" fill="#2E9E5B"/><path d="M6 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16"><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A66"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A40"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A33"/><path d="M16 2.5L26 8.02L16 13.540000000000001L6 8.02z" fill="#2E9E5B"/><path d="M6 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.02v2.2L16 15.740000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">02</span><span class="nm">plates-overlap-3</span><span class="fam">3d stack</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 12L26 17.52L16 23.04L6 17.52z" fill="#F5F3EF40"/><path d="M6 17.52v2.2L16 25.24v-2.2z" fill="#F5F3EF2B"/><path d="M26 17.52v2.2L16 25.24v-2.2z" fill="#F5F3EF22"/><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#F5F3EF73"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#F5F3EF4D"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#F5F3EF3D"/><path d="M16 3L26 8.52L16 14.040000000000001L6 8.52z" fill="#2E9E5B"/><path d="M6 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 12L26 17.52L16 23.04L6 17.52z" fill="#17161A40"/><path d="M6 17.52v2.2L16 25.24v-2.2z" fill="#17161A2B"/><path d="M26 17.52v2.2L16 25.24v-2.2z" fill="#17161A22"/><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A73"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A4D"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A3D"/><path d="M16 3L26 8.52L16 14.040000000000001L6 8.52z" fill="#17161A"/><path d="M6 8.52v2.2L16 16.240000000000002v-2.2z" fill="#17161ABF"/><path d="M26 8.52v2.2L16 16.240000000000002v-2.2z" fill="#17161A99"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M16 12L26 17.52L16 23.04L6 17.52z" fill="#17161A40"/><path d="M6 17.52v2.2L16 25.24v-2.2z" fill="#17161A2B"/><path d="M26 17.52v2.2L16 25.24v-2.2z" fill="#17161A22"/><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A73"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A4D"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A3D"/><path d="M16 3L26 8.52L16 14.040000000000001L6 8.52z" fill="#2E9E5B"/><path d="M6 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16"><path d="M16 12L26 17.52L16 23.04L6 17.52z" fill="#17161A40"/><path d="M6 17.52v2.2L16 25.24v-2.2z" fill="#17161A2B"/><path d="M26 17.52v2.2L16 25.24v-2.2z" fill="#17161A22"/><path d="M16 7.5L26 13.02L16 18.54L6 13.02z" fill="#17161A73"/><path d="M6 13.02v2.2L16 20.74v-2.2z" fill="#17161A4D"/><path d="M26 13.02v2.2L16 20.74v-2.2z" fill="#17161A3D"/><path d="M16 3L26 8.52L16 14.040000000000001L6 8.52z" fill="#2E9E5B"/><path d="M6 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M26 8.52v2.2L16 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">03</span><span class="nm">plates-overlap-offset</span><span class="fam">3d stack</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M14 8L24 13.52L14 19.04L4 13.52z" fill="#F5F3EF66"/><path d="M4 13.52v2.2L14 21.24v-2.2z" fill="#F5F3EF40"/><path d="M24 13.52v2.2L14 21.24v-2.2z" fill="#F5F3EF33"/><path d="M17.5 3L27.5 8.52L17.5 14.040000000000001L7.5 8.52z" fill="#2E9E5B"/><path d="M7.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M27.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M14 8L24 13.52L14 19.04L4 13.52z" fill="#17161A66"/><path d="M4 13.52v2.2L14 21.24v-2.2z" fill="#17161A40"/><path d="M24 13.52v2.2L14 21.24v-2.2z" fill="#17161A33"/><path d="M17.5 3L27.5 8.52L17.5 14.040000000000001L7.5 8.52z" fill="#17161A"/><path d="M7.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#17161ABF"/><path d="M27.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#17161A99"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M14 8L24 13.52L14 19.04L4 13.52z" fill="#17161A66"/><path d="M4 13.52v2.2L14 21.24v-2.2z" fill="#17161A40"/><path d="M24 13.52v2.2L14 21.24v-2.2z" fill="#17161A33"/><path d="M17.5 3L27.5 8.52L17.5 14.040000000000001L7.5 8.52z" fill="#2E9E5B"/><path d="M7.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M27.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16"><path d="M14 8L24 13.52L14 19.04L4 13.52z" fill="#17161A66"/><path d="M4 13.52v2.2L14 21.24v-2.2z" fill="#17161A40"/><path d="M24 13.52v2.2L14 21.24v-2.2z" fill="#17161A33"/><path d="M17.5 3L27.5 8.52L17.5 14.040000000000001L7.5 8.52z" fill="#2E9E5B"/><path d="M7.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5BBF"/><path d="M27.5 8.52v2.2L17.5 16.240000000000002v-2.2z" fill="#2E9E5B99"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">04</span><span class="nm">crate-open-deep</span><span class="fam">3d crate</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#F5F3EF" fill-opacity="0.45"/>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="none"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF8C"/>
+    <path d="M16 3.5l10.5 5.8L16 15L5.5 9.3z M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M9.4 10.25L16 13.9v0" stroke="#2E9E5B" stroke-width="0"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="none"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M16 3.5l10.5 5.8L16 15L5.5 9.3z M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#17161A" fill-rule="evenodd"/>
+    <path d="M9.4 10.25L16 13.9v0" stroke="#17161A" stroke-width="0"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="none"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M16 3.5l10.5 5.8L16 15L5.5 9.3z M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M9.4 10.25L16 13.9v0" stroke="#2E9E5B" stroke-width="0"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="none"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M16 3.5l10.5 5.8L16 15L5.5 9.3z M16 6.6l6.6 3.65L16 13.9l-6.6-3.65z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M9.4 10.25L16 13.9v0" stroke="#2E9E5B" stroke-width="0"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">05</span><span class="nm">crate-lid-float</span><span class="fam">3d crate</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 1.5L26 7.0200000000000005L16 12.540000000000001L6 7.0200000000000005z" fill="#2E9E5B"/><path d="M6 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5BBF"/><path d="M26 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5B99"/><path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#F5F3EF33"/><path d="M5.5 13.796v11L16 30.592v-11z" fill="#F5F3EF"/><path d="M26.5 13.796v11L16 30.592v-11z" fill="#F5F3EF8C"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 1.5L26 7.0200000000000005L16 12.540000000000001L6 7.0200000000000005z" fill="#17161A"/><path d="M6 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#17161ABF"/><path d="M26 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#17161A99"/><path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#17161A33"/><path d="M5.5 13.796v11L16 30.592v-11z" fill="#17161A"/><path d="M26.5 13.796v11L16 30.592v-11z" fill="#17161A8C"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M16 1.5L26 7.0200000000000005L16 12.540000000000001L6 7.0200000000000005z" fill="#2E9E5B"/><path d="M6 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5BBF"/><path d="M26 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5B99"/><path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#17161A33"/><path d="M5.5 13.796v11L16 30.592v-11z" fill="#17161A"/><path d="M26.5 13.796v11L16 30.592v-11z" fill="#17161A8C"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16"><path d="M16 1.5L26 7.0200000000000005L16 12.540000000000001L6 7.0200000000000005z" fill="#2E9E5B"/><path d="M6 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5BBF"/><path d="M26 7.0200000000000005v1.6L16 14.14v-1.6z" fill="#2E9E5B99"/><path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#17161A33"/><path d="M5.5 13.796v11L16 30.592v-11z" fill="#17161A"/><path d="M26.5 13.796v11L16 30.592v-11z" fill="#17161A8C"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">06</span><span class="nm">box-inset</span><span class="fam">3d crate</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 5L26.5 10.796L16 16.592L5.5 10.796z" fill="#2E9E5B"/><path d="M5.5 10.796v12L16 28.592v-12z" fill="#F5F3EF"/><path d="M26.5 10.796v12L16 28.592v-12z" fill="#F5F3EF8C"/>
+    <path d="M16 7.6l7.3 4L16 15.7l-7.3-4z" fill="#F5F3EF" fill-opacity="0.45"/>
+    <path d="M9 11.6v4.8L16 20v-4.8z" fill="#F5F3EF" fill-opacity="0.3"/>
+    <path d="M23 11.6v4.8L16 20v-4.8z" fill="#F5F3EF" fill-opacity="0.2"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 5L26.5 10.796L16 16.592L5.5 10.796z" fill="#17161A"/><path d="M5.5 10.796v12L16 28.592v-12z" fill="#17161A"/><path d="M26.5 10.796v12L16 28.592v-12z" fill="#17161A8C"/>
+    <path d="M16 7.6l7.3 4L16 15.7l-7.3-4z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M9 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.3"/>
+    <path d="M23 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.2"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 5L26.5 10.796L16 16.592L5.5 10.796z" fill="#2E9E5B"/><path d="M5.5 10.796v12L16 28.592v-12z" fill="#17161A"/><path d="M26.5 10.796v12L16 28.592v-12z" fill="#17161A8C"/>
+    <path d="M16 7.6l7.3 4L16 15.7l-7.3-4z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M9 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.3"/>
+    <path d="M23 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.2"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 5L26.5 10.796L16 16.592L5.5 10.796z" fill="#2E9E5B"/><path d="M5.5 10.796v12L16 28.592v-12z" fill="#17161A"/><path d="M26.5 10.796v12L16 28.592v-12z" fill="#17161A8C"/>
+    <path d="M16 7.6l7.3 4L16 15.7l-7.3-4z" fill="#17161A" fill-opacity="0.45"/>
+    <path d="M9 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.3"/>
+    <path d="M23 11.6v4.8L16 20v-4.8z" fill="#17161A" fill-opacity="0.2"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">07</span><span class="nm">box-inner-line</span><span class="fam">3d crate</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#F5F3EF"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#F5F3EF8C"/>
+    <path d="M16 7.2l7 3.9L16 15l-7-3.9z" fill="none" stroke="#F5F3EF" stroke-opacity="0.4" stroke-width="1.2"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#17161A"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 7.2l7 3.9L16 15l-7-3.9z" fill="none" stroke="#17161A" stroke-opacity="0.4" stroke-width="1.2"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 7.2l7 3.9L16 15l-7-3.9z" fill="none" stroke="#17161A" stroke-opacity="0.4" stroke-width="1.2"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 7.2l7 3.9L16 15l-7-3.9z" fill="none" stroke="#17161A" stroke-opacity="0.4" stroke-width="1.2"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">08</span><span class="nm">box-tall-band</span><span class="fam">3d drive</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v13.5L16 29.592v-13.5z" fill="#F5F3EF"/><path d="M26.5 10.296v13.5L16 29.592v-13.5z" fill="#F5F3EF8C"/>
+    <path d="M5.5 14.3L16 20.1v2.6L5.5 16.9z" fill="#2E9E5B" fill-opacity="0.9"/>
+    <path d="M26.5 14.3L16 20.1v2.6l10.5-5.7z" fill="#2E9E5B" fill-opacity="0.7"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#17161A"/><path d="M5.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A"/><path d="M26.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A8C"/>
+    <path d="M5.5 14.3L16 20.1v2.6L5.5 16.9z" fill="#17161A" fill-opacity="0.9"/>
+    <path d="M26.5 14.3L16 20.1v2.6l10.5-5.7z" fill="#17161A" fill-opacity="0.7"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A"/><path d="M26.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A8C"/>
+    <path d="M5.5 14.3L16 20.1v2.6L5.5 16.9z" fill="#2E9E5B" fill-opacity="0.9"/>
+    <path d="M26.5 14.3L16 20.1v2.6l10.5-5.7z" fill="#2E9E5B" fill-opacity="0.7"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A"/><path d="M26.5 10.296v13.5L16 29.592v-13.5z" fill="#17161A8C"/>
+    <path d="M5.5 14.3L16 20.1v2.6L5.5 16.9z" fill="#2E9E5B" fill-opacity="0.9"/>
+    <path d="M26.5 14.3L16 20.1v2.6l10.5-5.7z" fill="#2E9E5B" fill-opacity="0.7"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">09</span><span class="nm">box-front-check</span><span class="fam">3d drive</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <clipPath id="m9">
+      <path d="M5.5 9.3v12.4L16 27.5V15z"/>
+      <path d="M26.5 9.3v12.4L16 27.5V15z"/>
+    </clipPath>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF8C"/>
+    <path d="M10 19l4.8 4.8 9-10.5" stroke="#2E9E5B" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#m9)"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <clipPath id="m9">
+      <path d="M5.5 9.3v12.4L16 27.5V15z"/>
+      <path d="M26.5 9.3v12.4L16 27.5V15z"/>
+    </clipPath>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#17161A"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M10 19l4.8 4.8 9-10.5" stroke="#17161A" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#m9)"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <clipPath id="m9">
+      <path d="M5.5 9.3v12.4L16 27.5V15z"/>
+      <path d="M26.5 9.3v12.4L16 27.5V15z"/>
+    </clipPath>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M10 19l4.8 4.8 9-10.5" stroke="#2E9E5B" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#m9)"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <clipPath id="m9">
+      <path d="M5.5 9.3v12.4L16 27.5V15z"/>
+      <path d="M26.5 9.3v12.4L16 27.5V15z"/>
+    </clipPath>
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M10 19l4.8 4.8 9-10.5" stroke="#2E9E5B" stroke-width="3.4" fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#m9)"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">10</span><span class="nm">box-stack-2</span><span class="fam">3d stack</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 10L26.5 15.796L16 21.592L5.5 15.796z" fill="#F5F3EF73"/><path d="M5.5 15.796v10L16 31.592v-10z" fill="#F5F3EF"/><path d="M26.5 15.796v10L16 31.592v-10z" fill="#F5F3EF8C"/><path d="M16 3.5L23.5 7.640000000000001L16 11.780000000000001L8.5 7.640000000000001z" fill="#2E9E5B"/><path d="M8.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5BBF"/><path d="M23.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5B99"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84"><path d="M16 10L26.5 15.796L16 21.592L5.5 15.796z" fill="#17161A73"/><path d="M5.5 15.796v10L16 31.592v-10z" fill="#17161A"/><path d="M26.5 15.796v10L16 31.592v-10z" fill="#17161A8C"/><path d="M16 3.5L23.5 7.640000000000001L16 11.780000000000001L8.5 7.640000000000001z" fill="#17161A"/><path d="M8.5 7.640000000000001v7L16 18.78v-7z" fill="#17161ABF"/><path d="M23.5 7.640000000000001v7L16 18.78v-7z" fill="#17161A99"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><path d="M16 10L26.5 15.796L16 21.592L5.5 15.796z" fill="#17161A73"/><path d="M5.5 15.796v10L16 31.592v-10z" fill="#17161A"/><path d="M26.5 15.796v10L16 31.592v-10z" fill="#17161A8C"/><path d="M16 3.5L23.5 7.640000000000001L16 11.780000000000001L8.5 7.640000000000001z" fill="#2E9E5B"/><path d="M8.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5BBF"/><path d="M23.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5B99"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16"><path d="M16 10L26.5 15.796L16 21.592L5.5 15.796z" fill="#17161A73"/><path d="M5.5 15.796v10L16 31.592v-10z" fill="#17161A"/><path d="M26.5 15.796v10L16 31.592v-10z" fill="#17161A8C"/><path d="M16 3.5L23.5 7.640000000000001L16 11.780000000000001L8.5 7.640000000000001z" fill="#2E9E5B"/><path d="M8.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5BBF"/><path d="M23.5 7.640000000000001v7L16 18.78v-7z" fill="#2E9E5B99"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">11</span><span class="nm">crate-notch</span><span class="fam">3d crate</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#F5F3EF"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#F5F3EF8C"/>
+    <path d="M16 15l10.5-5.8v2.6L16 17.6 5.5 11.8V9.2z" fill="#2E9E5B" fill-opacity="0.85"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#17161A"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 15l10.5-5.8v2.6L16 17.6 5.5 11.8V9.2z" fill="#17161A" fill-opacity="0.85"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 15l10.5-5.8v2.6L16 17.6 5.5 11.8V9.2z" fill="#2E9E5B" fill-opacity="0.85"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 4.5L26.5 10.296L16 16.092L5.5 10.296z" fill="#2E9E5B"/><path d="M5.5 10.296v12L16 28.092v-12z" fill="#17161A"/><path d="M26.5 10.296v12L16 28.092v-12z" fill="#17161A8C"/>
+    <path d="M16 15l10.5-5.8v2.6L16 17.6 5.5 11.8V9.2z" fill="#2E9E5B" fill-opacity="0.85"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">12</span><span class="nm">box-band-mid</span><span class="fam">3d band</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF8C"/>
+    <path d="M5.5 14.6L16 20.35v3.2L5.5 17.8z" fill="#2E9E5B"/>
+    <path d="M26.5 14.6L16 20.35v3.2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#17161A"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 14.6L16 20.35v3.2L5.5 17.8z" fill="#17161A"/>
+    <path d="M26.5 14.6L16 20.35v3.2l10.5-5.75z" fill="#17161A" fill-opacity="0.78"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 14.6L16 20.35v3.2L5.5 17.8z" fill="#2E9E5B"/>
+    <path d="M26.5 14.6L16 20.35v3.2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 14.6L16 20.35v3.2L5.5 17.8z" fill="#2E9E5B"/>
+    <path d="M26.5 14.6L16 20.35v3.2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">13</span><span class="nm">box-band-thin</span><span class="fam">3d band</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#F5F3EF8C"/>
+    <path d="M5.5 12.6L16 18.35v2L5.5 14.6z" fill="#2E9E5B"/>
+    <path d="M26.5 12.6L16 18.35v2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#17161A"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 12.6L16 18.35v2L5.5 14.6z" fill="#17161A"/>
+    <path d="M26.5 12.6L16 18.35v2l10.5-5.75z" fill="#17161A" fill-opacity="0.78"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 12.6L16 18.35v2L5.5 14.6z" fill="#2E9E5B"/>
+    <path d="M26.5 12.6L16 18.35v2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 3.5L26.5 9.296L16 15.092L5.5 9.296z" fill="#2E9E5B"/><path d="M5.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A"/><path d="M26.5 9.296v12.4L16 27.492v-12.4z" fill="#17161A8C"/>
+    <path d="M5.5 12.6L16 18.35v2L5.5 14.6z" fill="#2E9E5B"/>
+    <path d="M26.5 12.6L16 18.35v2l10.5-5.75z" fill="#2E9E5B" fill-opacity="0.78"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">14</span><span class="nm">box-band-drive</span><span class="fam">3d band</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 8.5L27.5 14.848L16 21.196L4.5 14.848z" fill="#2E9E5B"/><path d="M4.5 14.848v8L16 29.196v-8z" fill="#F5F3EF"/><path d="M27.5 14.848v8L16 29.196v-8z" fill="#F5F3EF8C"/>
+    <path d="M4.5 18.9L16 25.2v2.5L4.5 21.4z" fill="#2E9E5B"/>
+    <path d="M27.5 18.9L16 25.2v2.5l11.5-6.3z" fill="#2E9E5B" fill-opacity="0.78"/>
+    <ellipse cx="7.2" cy="16.2" rx="1.25" ry="0.9" fill="#2E9E5B"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 8.5L27.5 14.848L16 21.196L4.5 14.848z" fill="#17161A"/><path d="M4.5 14.848v8L16 29.196v-8z" fill="#17161A"/><path d="M27.5 14.848v8L16 29.196v-8z" fill="#17161A8C"/>
+    <path d="M4.5 18.9L16 25.2v2.5L4.5 21.4z" fill="#17161A"/>
+    <path d="M27.5 18.9L16 25.2v2.5l11.5-6.3z" fill="#17161A" fill-opacity="0.78"/>
+    <ellipse cx="7.2" cy="16.2" rx="1.25" ry="0.9" fill="#17161A"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 8.5L27.5 14.848L16 21.196L4.5 14.848z" fill="#2E9E5B"/><path d="M4.5 14.848v8L16 29.196v-8z" fill="#17161A"/><path d="M27.5 14.848v8L16 29.196v-8z" fill="#17161A8C"/>
+    <path d="M4.5 18.9L16 25.2v2.5L4.5 21.4z" fill="#2E9E5B"/>
+    <path d="M27.5 18.9L16 25.2v2.5l11.5-6.3z" fill="#2E9E5B" fill-opacity="0.78"/>
+    <ellipse cx="7.2" cy="16.2" rx="1.25" ry="0.9" fill="#2E9E5B"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 8.5L27.5 14.848L16 21.196L4.5 14.848z" fill="#2E9E5B"/><path d="M4.5 14.848v8L16 29.196v-8z" fill="#17161A"/><path d="M27.5 14.848v8L16 29.196v-8z" fill="#17161A8C"/>
+    <path d="M4.5 18.9L16 25.2v2.5L4.5 21.4z" fill="#2E9E5B"/>
+    <path d="M27.5 18.9L16 25.2v2.5l11.5-6.3z" fill="#2E9E5B" fill-opacity="0.78"/>
+    <ellipse cx="7.2" cy="16.2" rx="1.25" ry="0.9" fill="#2E9E5B"/></svg></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="hd"><span class="num">15</span><span class="nm">plates-rim</span><span class="fam">3d stack</span></div>
+    <div class="row">
+      <div class="big dark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 10L26 15.52L16 21.04L6 15.52z" fill="#F5F3EF66"/><path d="M6 15.52v2.2L16 23.24v-2.2z" fill="#F5F3EF40"/><path d="M26 15.52v2.2L16 23.24v-2.2z" fill="#F5F3EF33"/>
+    <path d="M16 2.5l8.5 4.7L16 11.9 7.5 7.2z M16 4.8l5.4 3L16 10.4l-5.4-3z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M7.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.8"/>
+    <path d="M24.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.6"/></svg></div>
+      <div class="big light"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="84" height="84">
+    <path d="M16 10L26 15.52L16 21.04L6 15.52z" fill="#17161A66"/><path d="M6 15.52v2.2L16 23.24v-2.2z" fill="#17161A40"/><path d="M26 15.52v2.2L16 23.24v-2.2z" fill="#17161A33"/>
+    <path d="M16 2.5l8.5 4.7L16 11.9 7.5 7.2z M16 4.8l5.4 3L16 10.4l-5.4-3z" fill="#17161A" fill-rule="evenodd"/>
+    <path d="M7.5 7.2v2.5L16 14.4v-2.5z" fill="#17161A" fill-opacity="0.8"/>
+    <path d="M24.5 7.2v2.5L16 14.4v-2.5z" fill="#17161A" fill-opacity="0.6"/></svg></div>
+      <div class="tiles">
+        <div class="tile t32"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <path d="M16 10L26 15.52L16 21.04L6 15.52z" fill="#17161A66"/><path d="M6 15.52v2.2L16 23.24v-2.2z" fill="#17161A40"/><path d="M26 15.52v2.2L16 23.24v-2.2z" fill="#17161A33"/>
+    <path d="M16 2.5l8.5 4.7L16 11.9 7.5 7.2z M16 4.8l5.4 3L16 10.4l-5.4-3z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M7.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.8"/>
+    <path d="M24.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.6"/></svg></div>
+        <div class="tile t16"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="16" height="16">
+    <path d="M16 10L26 15.52L16 21.04L6 15.52z" fill="#17161A66"/><path d="M6 15.52v2.2L16 23.24v-2.2z" fill="#17161A40"/><path d="M26 15.52v2.2L16 23.24v-2.2z" fill="#17161A33"/>
+    <path d="M16 2.5l8.5 4.7L16 11.9 7.5 7.2z M16 4.8l5.4 3L16 10.4l-5.4-3z" fill="#2E9E5B" fill-rule="evenodd"/>
+    <path d="M7.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.8"/>
+    <path d="M24.5 7.2v2.5L16 14.4v-2.5z" fill="#2E9E5B" fill-opacity="0.6"/></svg></div>
+      </div>
+    </div>
+  </div></div>
+</body></html>

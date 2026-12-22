@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="1024" height="1024">
+  <title>Portage</title>
+  <!-- A crate whose lid has lifted off, the lid in verified green.
+       Provisional pick: the mark is not attached to the app yet. -->
+  <path d="M16 1.5L26 7.02L16 12.54L6 7.02z" fill="#2E9E5B"/>
+  <path d="M6 7.02v1.6L16 14.14v-1.6z" fill="#2E9E5B" fill-opacity="0.75"/>
+  <path d="M26 7.02v1.6L16 14.14v-1.6z" fill="#2E9E5B" fill-opacity="0.6"/>
+  <path d="M16 8L26.5 13.796L16 19.592L5.5 13.796z" fill="#17161A" fill-opacity="0.2"/>
+  <path d="M5.5 13.796v11L16 30.592v-11z" fill="#17161A"/>
+  <path d="M26.5 13.796v11L16 30.592v-11z" fill="#17161A" fill-opacity="0.55"/>
+</svg>

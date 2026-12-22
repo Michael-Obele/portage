@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256">
+    <path d="M16 10L26 15.52L16 21.04L6 15.52z" fill="#17161A66"/><path d="M6 15.52v2.2L16 23.24v-2.2z" fill="#17161A40"/><path d="M26 15.52v2.2L16 23.24v-2.2z" fill="#17161A33"/>
+    <path d="M16 2.5l8.5 4.7L16 11.9 7.5 7.2z M16 4.8l5.4 3L16 10.4l-5.4-3z" fill="#17161A" fill-rule="evenodd"/>
+    <path d="M7.5 7.2v2.5L16 14.4v-2.5z" fill="#17161A" fill-opacity="0.8"/>
+    <path d="M24.5 7.2v2.5L16 14.4v-2.5z" fill="#17161A" fill-opacity="0.6"/></svg>
