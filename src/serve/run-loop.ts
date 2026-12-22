@@ -22,6 +22,7 @@ import {
 import { eligible, scanDevice, type Candidate } from "#lib/scan/scan.ts";
 import { isMarkerFile } from "#lib/util/paths.ts";
 import { AdbTransport } from "#lib/xfer/adb.ts";
+import type { Transport } from "#lib/xfer/transport.ts";
 import { runTransfer, type EngineSummary } from "#lib/xfer/engine.ts";
 import type { DeleteSource } from "#lib/config/schema.ts";
 import { preconditionError } from "#lib/util/errors.ts";
@@ -38,6 +39,11 @@ export interface TransferControl {
   pause(): void;
   resume(): void;
   isPaused(): boolean;
+  /**
+   * Resolves when the next file may start: at once when running, on resume or
+   * stop when paused. Awaiting this is what keeps a paused run alive.
+   */
+  waitWhilePaused(): Promise<void>;
   /** Ask the engine to finish the file in flight and stop. */
   stop(): void;
   /** True when the user asked to stop (q / Q / Ctrl-C / SIGTERM). */
@@ -47,17 +53,30 @@ export interface TransferControl {
 export function createControl(): TransferControl {
   let paused = false;
   let stopped = false;
+  // Several workers can be waiting at once (one per job), so this is a list.
+  let waiters: Array<() => void> = [];
+  const open = () => {
+    paused = false;
+    const waiting = waiters;
+    waiters = [];
+    for (const resolve of waiting) resolve();
+  };
   return {
     pause: () => {
       paused = true;
     },
-    resume: () => {
-      paused = false;
-    },
+    resume: open,
     isPaused: () => paused,
+    waitWhilePaused: () =>
+      paused
+        ? new Promise<void>((resolve) => {
+            waiters.push(resolve);
+          })
+        : Promise.resolve(),
     stop: () => {
       stopped = true;
-      paused = false;
+      // A stopped run must be able to end, so stop opens the gate too.
+      open();
     },
     stopped: () => stopped,
   };
@@ -183,11 +202,22 @@ export async function startPull(
   const transport = new AdbTransport(opts.adb, (path: string) => {
     opts.logger.debug(`partial below threshold — restarting ${path}`);
   });
+  const gated: Transport = {
+    name: transport.name,
+    available: (deviceId) => transport.available(deviceId),
+    removeSource: (serial, srcPath) => transport.removeSource(serial, srcPath),
+    // The engine checks `shouldStop` between files; this gate is what makes a
+    // pause HOLD the run instead of ending it, so resume still has work to do.
+    copy: async (req) => {
+      await opts.control.waitWhilePaused();
+      return transport.copy(req);
+    },
+  };
   const deviceMap = new Map<string, DeviceInfo>(selected.map((d) => [d.id, d]));
 
   const summary = runTransfer(planResult, deviceMap, {
     journal,
-    transport,
+    transport: gated,
     adb: opts.adb,
     partialDir: partial,
     jobs,
@@ -197,8 +227,8 @@ export async function startPull(
     resumeThreshold: config.resume_threshold,
     logger: opts.logger,
     dryRun: false,
-    // Pause and stop share one predicate. The engine checks it between files.
-    shouldStop: () => opts.control.stopped() || opts.control.isPaused(),
+    // Stop only: a pause is held by the copy gate, not by ending the workers.
+    shouldStop: () => opts.control.stopped(),
     onFileEvent: (event) => sink.onFileEvent(event),
   })
     .then((s) => {

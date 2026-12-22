@@ -168,6 +168,11 @@ export class TransferSink implements ViewSink {
     view.notice = text;
   }
 
+  /** Pause lives on the controller, not the engine; the frame reads it here. */
+  setPaused(paused: boolean): void {
+    view.overall.paused = paused;
+  }
+
   /** The 200 ms tick: elapsed, both rates, the ETA. */
   tick(now: number): void {
     view.overall.elapsedMs = now - this.startedAt;

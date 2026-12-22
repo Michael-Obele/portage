@@ -120,6 +120,9 @@ export class RunController {
         clearInterval(timer);
         return;
       }
+      // The engine knows nothing of pause; the controller does, and the frame
+      // must carry the truth so the UI can flip Pause <-> Resume.
+      current.sink.setPaused(current.control.isPaused());
       current.sink.tick(Date.now());
       this.frames.state();
     }, this.tickMs);
@@ -205,6 +208,8 @@ export class RunController {
     if (current.timer) clearInterval(current.timer);
     // Nothing may fire after this line.
     this.active = null;
+    // The run is over; a pause flag left true would outlive it in the last frame.
+    current.sink.setPaused(false);
     current.sink.tick(Date.now());
     this.frames.state();
     if (summary) this.frames.run(summary);

@@ -51,6 +51,7 @@ import {
 } from "../src/serve/protocol.ts";
 import { rootsKeyOf } from "../src/serve/scan.ts";
 import { RunController, type PullStarter } from "../src/serve/run.ts";
+import { createControl } from "../src/serve/run-loop.ts";
 import {
   ETA_MIN_BYTES,
   ETA_MIN_SAMPLES,
@@ -496,6 +497,152 @@ describe("pull.start, once", () => {
     const answer = answerFor(frames, "n1");
     expect(answer.ok).toBe(false);
     expect(answer.error?.message).toContain("no transfer is running");
+  });
+});
+
+// --- pause holds the run, it does not end it --------------------------------
+
+describe("pause holds the run, it does not end it", () => {
+  /**
+   * A starter shaped like the engine: it works through `files` one at a time and
+   * waits at the pause gate before each. A run that ends on pause cannot finish
+   * the rest, which is exactly the failure this block pins down.
+   */
+  function gatedStarter(files: number, copied: { count: number }): PullStarter {
+    return async (_args, _sink, control) => {
+      const summary = (async (): Promise<EngineSummary> => {
+        while (copied.count < files && !control.stopped()) {
+          await control.waitWhilePaused();
+          if (control.stopped()) break;
+          copied.count += 1;
+          // Yield so the controller's tick lands between files.
+          await new Promise((resolve) => setTimeout(resolve, 1));
+        }
+        return {
+          runId: 1,
+          transferred: copied.count,
+          verified: copied.count,
+          deleted: 0,
+          kept: 0,
+          failed: 0,
+          skipped: 0,
+          bytesMoved: 0,
+          durationMs: 1,
+          rateBps: 0,
+          failures: [],
+        };
+      })();
+      return { summary };
+    };
+  }
+
+  const runArgs = () => ({
+    adb: fakeAdb(fakeDevice()),
+    resolved: resolvedFor("/tmp/portage-not-a-drive"),
+    logger: silentLogger,
+    keepSource: true,
+    deleteSource: false,
+  });
+
+  async function waitFor(what: string, check: () => boolean): Promise<void> {
+    const deadline = Date.now() + 2_000;
+    while (!check()) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+  }
+
+  test("pause keeps it running and says paused; resume finishes the rest", async () => {
+    const c = collector();
+    const frames = connect(c.sink);
+    const copied = { count: 0 };
+    view.overall.paused = false;
+    // 5 ms so a state frame lands while the run is held.
+    const runs = new RunController(frames, gatedStarter(5, copied), 5);
+    try {
+      expect((await runs.start(runArgs())).ok).toBe(true);
+      await waitFor("the first file", () => copied.count >= 1);
+
+      const paused = runs.pause();
+      expect(paused.ok).toBe(true);
+      expect(paused.effect).toContain("between files");
+
+      await waitFor("a state frame that says paused", () =>
+        c.frames().some((frame) => frame.type === "state" && frame.overall.paused),
+      );
+      const held = copied.count;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      // The file in flight may finish, but no new one starts.
+      expect(copied.count).toBe(held);
+      expect(runs.running).toBe(true);
+
+      expect(runs.resume().ok).toBe(true);
+      await waitFor("every file", () => copied.count === 5);
+      await waitFor("the run to end", () => !runs.running);
+    } finally {
+      runs.dispose();
+    }
+  });
+
+  test("stop ends the run; resume afterwards is refused", async () => {
+    const c = collector();
+    const frames = connect(c.sink);
+    const copied = { count: 0 };
+    const runs = new RunController(frames, gatedStarter(5, copied), 5);
+    try {
+      expect((await runs.start(runArgs())).ok).toBe(true);
+      await waitFor("the first file", () => copied.count >= 1);
+
+      const stopped = runs.stop();
+      expect(stopped.ok).toBe(true);
+      expect(stopped.effect).toContain("journal resumes it next run");
+      await waitFor("the run to end", () => !runs.running);
+      expect(copied.count).toBeLessThan(5);
+
+      const resumed = runs.resume();
+      expect(resumed.ok).toBe(false);
+      expect(resumed.effect).toContain("no transfer is running");
+    } finally {
+      runs.dispose();
+    }
+  });
+
+  test("the gate releases on resume and on stop", async () => {
+    const control = createControl();
+    control.pause();
+    let released = 0;
+    const onResume = control.waitWhilePaused().then(() => {
+      released += 1;
+    });
+    await Promise.resolve();
+    expect(released).toBe(0);
+    control.resume();
+    await onResume;
+    expect(released).toBe(1);
+
+    control.pause();
+    const onStop = control.waitWhilePaused().then(() => {
+      released += 1;
+    });
+    await Promise.resolve();
+    expect(released).toBe(1);
+    control.stop();
+    await onStop;
+    expect(released).toBe(2);
+    expect(control.stopped()).toBe(true);
+  });
+
+  test("setPaused is what the state frame reads", () => {
+    const sink = new TransferSink();
+    sink.setPaused(true);
+    try {
+      const c = collector();
+      const frames = connect(c.sink);
+      frames.state();
+      expect(one(c.frames(), "state").overall.paused).toBe(true);
+    } finally {
+      sink.setPaused(false);
+    }
   });
 });
 
