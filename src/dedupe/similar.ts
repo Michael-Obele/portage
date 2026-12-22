@@ -9,7 +9,7 @@ import {
   fingerprint,
   parseMediaName,
   regionFrom,
-  similarity,
+  editDistanceWithin,
   stemOf,
   variantsCompatible,
   RELEASE_NOISE,
@@ -198,7 +198,12 @@ export function classifyPair(
     };
   }
 
-  const score = similarity(a.normalised, b.normalised);
+  // Only a distance inside the bar's budget can match, so the table stops at
+  // that budget instead of filling in n*m cells it will never read.
+  const budget = Math.floor((1 - MATCH_THRESHOLD[level]) * longest);
+  const distance = editDistanceWithin(a.normalised, b.normalised, budget);
+  if (distance === null) return null;
+  const score = 1 - distance / longest;
   if (score < MATCH_THRESHOLD[level]) return null;
   const percent = Math.round(score * 100);
   return {

@@ -196,7 +196,7 @@ function tokensOf(fp: string): string[] {
   return fp === "" ? [] : fp.split(" ");
 }
 
-/** Levenshtein distance, two rows. Titles are short; this is not a hot path. */
+/** Levenshtein distance, two rows. */
 function editDistance(a: string, b: string): number {
   if (a === b) return 0;
   if (a.length === 0) return b.length;
@@ -216,6 +216,43 @@ function editDistance(a: string, b: string): number {
     [previous, current] = [current, previous];
   }
   return previous[b.length] as number;
+}
+
+/**
+ * Levenshtein distance, abandoned once every alignment costs more than `limit`:
+ * a DP row's minimum never decreases, so a row above the limit cannot come back
+ * under it. The fuzzy pass runs this on 500k pairs of long filenames.
+ */
+export function editDistanceWithin(
+  a: string,
+  b: string,
+  limit: number,
+): number | null {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > limit) return null;
+  if (a.length === 0) return b.length <= limit ? b.length : null;
+  if (b.length === 0) return a.length <= limit ? a.length : null;
+
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let current = new Array<number>(b.length + 1);
+  for (let i = 1; i <= a.length; i += 1) {
+    current[0] = i;
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(
+        (current[j - 1] as number) + 1,
+        (previous[j] as number) + 1,
+        (previous[j - 1] as number) + cost,
+      );
+      current[j] = value;
+      if (value < rowMin) rowMin = value;
+    }
+    if (rowMin > limit) return null;
+    [previous, current] = [current, previous];
+  }
+  const distance = previous[b.length] as number;
+  return distance <= limit ? distance : null;
 }
 
 /** Normalised similarity, 0..1. */
