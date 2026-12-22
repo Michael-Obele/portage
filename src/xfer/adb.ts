@@ -7,7 +7,7 @@
 
 import { createWriteStream } from "node:fs";
 import { once } from "node:events";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
 
@@ -27,9 +27,11 @@ import type {
   TransportVerdict,
 } from "#lib/xfer/transport.ts";
 
+/** How often a running pull is measured. adb prints no byte count we can read live. */
+const PROGRESS_POLL_MS = 1000;
+
 export class AdbTransport implements Transport {
   readonly name = "adb" as const;
-
   constructor(
     private readonly adb: Adb,
     /** Notified when a file needs its partial cleaned up (below threshold). */
@@ -60,6 +62,15 @@ export class AdbTransport implements Transport {
       await rm(req.destPath, { force: true });
       this.onRestart?.(req.destPath);
     }
+
+    // adb pull writes straight to the destination and the spawn buffers its
+    // stdout, so the file's own size is the only honest live progress.
+    const poll = setInterval(() => {
+      void stat(req.destPath).then(
+        (st) => req.onProgress?.(st.size),
+        () => {},
+      );
+    }, PROGRESS_POLL_MS);
 
     try {
       if (resumeWorthIt) {
@@ -110,6 +121,8 @@ export class AdbTransport implements Transport {
         code: -1,
         fatal: false,
       };
+    } finally {
+      clearInterval(poll);
     }
   }
 
