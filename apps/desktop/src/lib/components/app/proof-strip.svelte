@@ -5,6 +5,7 @@
 	 * own position, so the gap between "verified" and "deleted" is visible.
 	 */
 	import type { ProofCounts } from '#lib/state/run.ts';
+	import { plural } from '#lib/util/format.ts';
 	import { cn } from '#lib/utils.ts';
 
 	let {
@@ -44,7 +45,7 @@
 			(settled
 				? `${proof.deleted} deleted from the phone, ${proof.kept} kept on the phone, `
 				: 'deleted and kept on the phone not known until the run summary, ') +
-			`of ${total} files.`
+			`of ${plural(total, 'file')}.`
 	);
 </script>
 

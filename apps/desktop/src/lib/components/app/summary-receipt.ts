@@ -16,6 +16,73 @@ export interface ReceiptHeadline {
 	sentence: string;
 }
 
+/** What the run amounts to, as one of five verdicts. */
+export type ReceiptOutcome = 'complete' | 'partial' | 'failed' | 'empty' | 'stopped';
+
+export interface ReceiptVerdict {
+	outcome: ReceiptOutcome;
+	/** The heading's word: a verdict, not a row state. */
+	word: string;
+	/** One sentence about what was and was not proven. No counters repeated. */
+	sentence: string;
+}
+
+export function receiptOutcome(summary: EngineSummary): ReceiptOutcome {
+	if (nothingMoved(summary)) return summary.failed > 0 ? 'failed' : 'empty';
+	// Files were left untaken: "complete" would be a claim the run cannot make.
+	if (summary.stoppedByUser || summary.stopped) return 'stopped';
+	if (summary.failed > 0) return 'partial';
+	return 'complete';
+}
+
+export function receiptVerdict(summary: EngineSummary): ReceiptVerdict {
+	const outcome = receiptOutcome(summary);
+	if (outcome === 'empty') {
+		if (summary.skipped > 0) {
+			return {
+				outcome,
+				word: 'Nothing to copy',
+				sentence: `${plural(summary.skipped, 'file')} were skipped, so nothing was copied, verified or deleted.`
+			};
+		}
+		return {
+			outcome,
+			word: 'Nothing to move',
+			sentence: 'The plan named no files, so nothing was copied, verified or deleted.'
+		};
+	}
+	if (outcome === 'failed') {
+		return {
+			outcome,
+			word: 'Nothing transferred',
+			sentence: `No file reached the drive. ${plural(summary.failed, 'phone copy', 'phone copies')} stayed where they were.`
+		};
+	}
+	if (outcome === 'stopped') {
+		const files = plural(summary.verified, 'file');
+		const verb = summary.verified === 1 ? 'was' : 'were';
+		return {
+			outcome,
+			word: 'Stopped',
+			sentence: summary.stopped
+				? `${summary.stopped} ${files} ${verb} verified on the drive before it stopped.`
+				: `You stopped this run. ${files} reached the drive and ${verb} verified; the rest were not attempted.`
+		};
+	}
+	if (outcome === 'partial') {
+		return {
+			outcome,
+			word: 'Finished with failures',
+			sentence: `${plural(summary.verified, 'file')} verified on the drive; ${plural(summary.failed, 'file')} did not make it, and each phone copy is untouched.`
+		};
+	}
+	return {
+		outcome,
+		word: 'Complete',
+		sentence: 'Everything that reached the drive was re-read and verified.'
+	};
+}
+
 /**
  * `transferred + failed` is what makes "20 of 23" mean something; with no
  * failures there is no ratio to state.
@@ -97,8 +164,10 @@ export function receiptFailures(
 	}));
 }
 
-/** The proof row: five counters, all of them the engine's own fields. */
+/** The proof row: every counter the engine reports, under its own field. */
 export interface ProofLine {
+	/** The engine's `transferred`: files written to the drive. */
+	written: number;
 	verified: number;
 	deleted: number;
 	kept: number;
@@ -108,6 +177,7 @@ export interface ProofLine {
 
 export function proofLine(summary: EngineSummary): ProofLine {
 	return {
+		written: summary.transferred,
 		verified: summary.verified,
 		deleted: summary.deleted,
 		kept: summary.kept,
@@ -127,7 +197,8 @@ export function proofSentence(summary: EngineSummary): string {
 		return `${plural(summary.deleted, "phone copy", "phone copies")} deleted after the drive copy was verified.`;
 	}
 	if (summary.kept > 0 && summary.verified > 0) {
-		return `Nothing was deleted from the phone: this run was copy-only, so ${plural(summary.kept, "phone copy", "phone copies")} stay where they are.`;
+		const copies = plural(summary.kept, "phone copy", "phone copies");
+		return `Nothing was deleted from the phone: this run was copy-only, so ${copies} ${summary.kept === 1 ? "stays where it is" : "stay where they are"}.`;
 	}
 	if (summary.verified > 0) {
 		return `Nothing was deleted from the phone. The ${plural(summary.verified, "verified copy", "verified copies")} are on the drive.`;

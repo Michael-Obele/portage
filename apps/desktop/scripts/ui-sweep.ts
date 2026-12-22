@@ -557,6 +557,38 @@ const steps: Step[] = [
 				throw new Error('an unreadable trash still offers an empty button');
 			}
 		}
+	},
+	{
+		name: 'summary: a clean run reads as a receipt, with no failures block',
+		async run(page) {
+			await goto(page, `http://127.0.0.1:${PORT}/summary?mock=summary`);
+			await waitFor(
+				page,
+				`${bodyText()}.includes('Complete') && ${bodyText()}.includes('Proof')`,
+				'the clean receipt'
+			);
+			const text = String(await evaluate(page, bodyText()));
+			if (!text.includes('23 files')) throw new Error('the receipt lost the engine headline');
+			if (!text.includes('kept on phone')) throw new Error('the proof strip is missing');
+			if (text.includes('Failures')) throw new Error('a clean receipt shows a failures block');
+			await screenshot(page, 'summary-receipt-clean');
+		}
+	},
+	{
+		name: 'summary: failures stay first-class and carry a copyable command',
+		async run(page) {
+			await goto(page, `http://127.0.0.1:${PORT}/summary?mock=summary-failed`);
+			await waitFor(page, `${bodyText()}.includes('Finished with failures')`, 'the failed receipt');
+			const text = String(await evaluate(page, bodyText()));
+			if (!text.includes('20 of 23 files')) throw new Error('the headline does not state the ratio');
+			if (!text.includes('Copy command')) throw new Error('a failure has no copy command');
+			if (!text.includes('the drive refused the write')) {
+				throw new Error('the engine reason is missing');
+			}
+			await screenshot(page, 'summary-receipt-failed');
+			await evaluate(page, `document.querySelector('main').scrollTo(0, 1e6)`);
+			await screenshot(page, 'summary-receipt-failed-actions');
+		}
 	}
 ];
 

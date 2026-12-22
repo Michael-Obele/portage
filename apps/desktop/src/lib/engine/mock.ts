@@ -13,6 +13,7 @@ import {
 	type DeviceInfo,
 	type DoctorFrame,
 	type DupesFrame,
+	type EngineSummary,
 	type FileRow,
 	type Frame,
 	type Overall,
@@ -44,7 +45,9 @@ export type MockScenario =
 	| 'doctor'
 	| 'heavy'
 	| 'dupes-name'
-	| 'trash-unreadable';
+	| 'trash-unreadable'
+	| 'summary'
+	| 'summary-failed';
 
 export const MOCK_PARAM = 'mock';
 
@@ -58,7 +61,9 @@ export const MOCK_SCENARIOS: readonly MockScenario[] = [
 	'doctor',
 	'heavy',
 	'dupes-name',
-	'trash-unreadable'
+	'trash-unreadable',
+	'summary',
+	'summary-failed'
 ];
 
 /** The scenario named in a query string, or null when there is not one. */
@@ -92,6 +97,10 @@ export function describeScenario(scenario: MockScenario): string {
 			return 'name-only matches, a budget warning and more than one page';
 		case 'trash-unreadable':
 			return 'trash that could not be read';
+		case 'summary':
+			return 'finished run, every file verified';
+		case 'summary-failed':
+			return 'finished run with failed files';
 	}
 }
 
@@ -474,6 +483,40 @@ export function runStateFrame(tick: number, opts: RunFixtureOptions = {}): State
 			}
 		],
 		notice: null
+	};
+}
+
+/**
+ * The terminal frame for the receipt screens: the engine's own summary with no
+ * live rows, so the receipt is the whole screen.
+ */
+export function mockRunSummary(outcome: 'clean' | 'failed' = 'clean'): EngineSummary {
+	const verified = outcome === 'failed' ? 20 : 23;
+	return {
+		runId: 7,
+		transferred: verified,
+		verified,
+		deleted: outcome === 'failed' ? 0 : 23,
+		kept: outcome === 'failed' ? 20 : 0,
+		failed: outcome === 'failed' ? 3 : 0,
+		skipped: 1,
+		bytesMoved: outcome === 'failed' ? 7_340_000_000 : 8_120_000_000,
+		durationMs: 222_000,
+		rateBps: 36_400_000,
+		failures:
+			outcome === 'failed'
+				? [
+						{
+							srcPath: `${PHONE_ROOT}/${EPISODES[0].name}`,
+							reason: 'device offline mid-file'
+						},
+						{
+							srcPath: `${PHONE_ROOT}/${EPISODES[1].name}`,
+							reason: 'the drive refused the write: no space left'
+						},
+						{ srcPath: `${PHONE_ROOT}/${EPISODES[2].name}`, reason: '' }
+					]
+				: []
 	};
 }
 
@@ -1489,6 +1532,12 @@ class MockEngine implements EnginePort {
 			case 'run':
 			case 'run-failed':
 				this.startRun();
+				return;
+			case 'summary':
+				this.emit(frame('run', { summary: mockRunSummary('clean') }));
+				return;
+			case 'summary-failed':
+				this.emit(frame('run', { summary: mockRunSummary('failed') }));
 				return;
 			default:
 				return;

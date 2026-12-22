@@ -15,6 +15,7 @@
 		proofSentence,
 		receiptFailures,
 		receiptHeadline,
+		receiptVerdict,
 		retryDeviceId
 	} from '#lib/components/app/summary-receipt.ts';
 	import { app } from '#lib/state/app.svelte.ts';
@@ -26,11 +27,16 @@
 
 	const headerSummary = $derived.by(() => {
 		if (summary === null) return 'No run has finished in this session.';
+		if (summary.failed > 0) {
+			return `${summary.failed} failed, ${summary.verified} verified. The failures are listed with their commands.`;
+		}
+		if (summary.stoppedByUser || summary.stopped) {
+			return 'The run was stopped before it finished. What it proved still stands.';
+		}
 		if (nothingMoved(summary)) {
 			return 'Nothing to move, so nothing was copied and nothing was deleted.';
 		}
-		if (summary.failed > 0) return 'What was proven, and what was not. Failures first.';
-		return 'What was proven, and what was not. Nothing failed.';
+		return 'Every file that moved was verified. Nothing failed.';
 	});
 
 	async function copy(command: string): Promise<void> {
@@ -59,10 +65,10 @@
 	{:else}
 		<SummaryReceipt
 			headline={receiptHeadline(summary, app.rateUnit)}
+			verdict={receiptVerdict(summary)}
 			proof={proofLine(summary)}
 			proofSentence={proofSentence(summary)}
 			failures={receiptFailures(summary, deviceId)}
-			nothingMoved={nothingMoved(summary)}
 			oncopy={copy}
 			onhome={() => void goto('/')}
 			onpurge={() => void goto('/purge')}

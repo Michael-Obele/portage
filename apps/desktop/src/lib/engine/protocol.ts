@@ -188,6 +188,10 @@ export interface EngineSummary {
 	durationMs: number;
 	rateBps: number;
 	failures: Array<{ srcPath: string; reason: string }>;
+	/** Set when the engine stopped itself, e.g. the breaker tripped. */
+	stopped?: string;
+	/** Set when the person stopped the run and files were left untaken. */
+	stoppedByUser?: boolean;
 }
 
 export interface FileEvent {

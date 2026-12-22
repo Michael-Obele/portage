@@ -89,6 +89,8 @@ export interface EngineSummary {
   failures: Array<{ srcPath: string; reason: string }>;
   /** Set when the breaker tripped and files were left untaken (EH-3). */
   stopped?: string;
+  /** Set when the person stopped the run and files were left untaken. */
+  stoppedByUser?: boolean;
 }
 
 /**
@@ -140,7 +142,11 @@ export async function runTransfer(
 
   const worker = async (): Promise<void> => {
     for (;;) {
-      if (opts.shouldStop?.()) return;
+      if (opts.shouldStop?.()) {
+        // Files are left untaken, so the summary must not read as a full run.
+        if (cursor < queue.length) summary.stoppedByUser = true;
+        return;
+      }
       if (breakerFor(opts.root).tripped) {
         if (cursor < queue.length) summary.stopped = BREAKER_STOPPED;
         return;
